@@ -146,6 +146,12 @@ uniform int u_has_cheek;
 uniform int u_has_shadow_map;
 
 uniform vec3 u_base_color;
+uniform float u_part_alpha;
+uniform float u_blush_strength;
+uniform int u_stocking_mode;     // 0=off, 1=sheer/opaque tights, 2=fishnet
+uniform vec3 u_stocking_color;
+uniform float u_stocking_opacity;
+uniform float u_stocking_height;
 uniform vec3 u_cam_pos;
 uniform vec3 u_light_dir;
 uniform vec3 u_light_tint;
@@ -232,8 +238,34 @@ void main() {
 
     // Starlit Season anime cheek blush on face_base
     if (u_has_cheek == 1 && u_mat_kind == 2) {
-        float blush = texture(u_cheek_tex, v_uv).g * 0.44;
-        texSrgb.rgb = mix(texSrgb.rgb, vec3(1.0, 0.52, 0.54), clamp(blush, 0.0, 0.46));
+        float blush = texture(u_cheek_tex, v_uv).g * u_blush_strength;
+        texSrgb.rgb = mix(texSrgb.rgb, vec3(1.0, 0.50, 0.54), clamp(blush, 0.0, 0.78));
+    }
+
+    // Live Koikatsu-style procedural stockings / knee-highs / fishnets on leg skin
+    if (u_mat_kind == 1 && u_stocking_mode > 0 && u_stocking_opacity > 0.01) {
+        float hMask = 1.0 - smoothstep(u_stocking_height - 0.018, u_stocking_height + 0.008, v_world_pos.y);
+        if (hMask > 0.001) {
+            vec3 N_stk = normalize(v_normal);
+            vec3 V_stk = normalize(u_cam_pos - v_world_pos);
+            float ndv = clamp(abs(dot(N_stk, V_stk)), 0.0, 1.0);
+            float fresnel = pow(1.0 - ndv, 1.65);
+            float cov = u_stocking_opacity * mix(0.68, 1.18, fresnel);
+            if (u_stocking_mode == 2) {
+                float ang = atan(v_world_pos.x, v_world_pos.z);
+                vec2 pNet = vec2(ang * 14.0, v_world_pos.y * 92.0);
+                float d1 = abs(fract((pNet.x + pNet.y) * 0.5) - 0.5);
+                float d2 = abs(fract((pNet.x - pNet.y) * 0.5) - 0.5);
+                float netLine = 1.0 - smoothstep(0.055, 0.11, min(d1, d2));
+                cov = max(netLine * max(u_stocking_opacity, 0.75), 0.12 * u_stocking_opacity);
+            }
+            float welt = smoothstep(u_stocking_height - 0.042, u_stocking_height - 0.024, v_world_pos.y)
+                       * (1.0 - smoothstep(u_stocking_height - 0.016, u_stocking_height + 0.004, v_world_pos.y));
+            if (u_stocking_height < 0.88) {
+                cov = clamp(cov + welt * 0.28, 0.0, 0.98);
+            }
+            texSrgb.rgb = mix(texSrgb.rgb, u_stocking_color, clamp(cov * hMask, 0.0, 0.96));
+        }
     }
 
     vec3 albedoLin = toLinear(texSrgb.rgb);
@@ -327,7 +359,7 @@ void main() {
     float rimStrength = (u_mat_kind == 2) ? 0.07 : ((u_mat_kind == 1) ? 0.11 : 0.22 * sdwRimMask * rimFade);
     litLin += toLinear(u_rim_tint) * rimBase * rimStrength * mix(0.35, 1.0, castShadow);
 
-    fragColor = vec4(max(litLin, vec3(0.0)), texSrgb.a);
+    fragColor = vec4(max(litLin, vec3(0.0)), clamp(texSrgb.a * u_part_alpha, 0.0, 1.0));
 }
 """
 
@@ -594,6 +626,7 @@ class _GpuPrimitive:
         is_outline: bool,
         mat_kind: int,
         alpha_mode: str,
+        material_name: str = "",
     ):
         self.vao = vao
         self.vbo = vbo
@@ -608,6 +641,7 @@ class _GpuPrimitive:
         self.is_outline = is_outline
         self.mat_kind = mat_kind
         self.alpha_mode = alpha_mode
+        self.material_name = material_name
 
 
 class StarlitGLViewport(QOpenGLWidget):
@@ -637,6 +671,17 @@ class StarlitGLViewport(QOpenGLWidget):
         self.show_grid = True
         self.lighting_preset = "stage_warm"
         self.skin_tint = (1.0, 0.99, 0.98)
+        self.hair_tint = (1.0, 1.0, 1.0)
+        self.iris_tint = (1.0, 1.0, 1.0)
+        self.eyebrow_tint = (1.0, 1.0, 1.0)
+        self.eyelash_tint = (1.0, 1.0, 1.0)
+        self.blush_strength = 0.44
+        self.show_tears = False
+        self.stocking_mode = 0
+        self.stocking_color = (0.05, 0.05, 0.07)
+        self.stocking_opacity = 0.62
+        self.stocking_height = 0.78
+        self.material_overrides: dict[str, dict[str, object]] = {}
 
         self._bounce_pos = 0.0
         self._bounce_vel = 0.0
@@ -1008,6 +1053,7 @@ class StarlitGLViewport(QOpenGLWidget):
                         is_outline=prim.is_outline,
                         mat_kind=mat_kind,
                         alpha_mode=prim.alpha_mode,
+                        material_name=prim.material_name,
                     )
                 )
             GL.glBindVertexArray(0)
@@ -1124,6 +1170,12 @@ class StarlitGLViewport(QOpenGLWidget):
         u_def = GL.glGetUniformLocation(self._prog, "u_deform_chest")
         u_push = GL.glGetUniformLocation(self._prog, "u_outline_push")
         u_base_col = GL.glGetUniformLocation(self._prog, "u_base_color")
+        u_part_alpha = GL.glGetUniformLocation(self._prog, "u_part_alpha")
+        u_blush = GL.glGetUniformLocation(self._prog, "u_blush_strength")
+        u_stk_mode = GL.glGetUniformLocation(self._prog, "u_stocking_mode")
+        u_stk_col = GL.glGetUniformLocation(self._prog, "u_stocking_color")
+        u_stk_op = GL.glGetUniformLocation(self._prog, "u_stocking_opacity")
+        u_stk_h = GL.glGetUniformLocation(self._prog, "u_stocking_height")
         u_cam = GL.glGetUniformLocation(self._prog, "u_cam_pos")
         u_is_out = GL.glGetUniformLocation(self._prog, "u_is_outline")
         u_amode = GL.glGetUniformLocation(self._prog, "u_alpha_mode")
@@ -1158,6 +1210,34 @@ class StarlitGLViewport(QOpenGLWidget):
         GL.glUniform3f(GL.glGetUniformLocation(self._prog, "u_light_dir"), *lp["dir"])
         GL.glUniform3f(GL.glGetUniformLocation(self._prog, "u_light_tint"), *lp["tint"])
         GL.glUniform3f(GL.glGetUniformLocation(self._prog, "u_rim_tint"), *lp["rim"])
+        GL.glUniform1f(u_blush, float(self.blush_strength))
+        GL.glUniform1i(u_stk_mode, int(self.stocking_mode))
+        GL.glUniform3f(u_stk_col, *[float(c) for c in self.stocking_color])
+        GL.glUniform1f(u_stk_op, float(self.stocking_opacity))
+        GL.glUniform1f(u_stk_h, float(self.stocking_height))
+
+        def _prim_override(gp: _GpuPrimitive) -> tuple[bool, tuple[float, float, float], float]:
+            mlow = gp.material_name.lower()
+            ov = self.material_overrides.get(gp.material_name) or self.material_overrides.get(mlow)
+            hidden = bool(ov.get("hidden", False)) if isinstance(ov, dict) else False
+            tint = tuple(ov.get("tint", (1.0, 1.0, 1.0))) if isinstance(ov, dict) else (1.0, 1.0, 1.0)
+            alpha = float(ov.get("alpha", 1.0)) if isinstance(ov, dict) else 1.0
+            if gp.mat_kind == 2:
+                if "tears" in mlow and not self.show_tears:
+                    hidden = True
+                elif "iris" in mlow:
+                    tint = (tint[0] * self.iris_tint[0], tint[1] * self.iris_tint[1], tint[2] * self.iris_tint[2])
+                elif "eyebrow" in mlow:
+                    tint = (tint[0] * self.eyebrow_tint[0], tint[1] * self.eyebrow_tint[1], tint[2] * self.eyebrow_tint[2])
+                elif "eyeshadow" in mlow or "eyelash" in mlow:
+                    tint = (tint[0] * self.eyelash_tint[0], tint[1] * self.eyelash_tint[1], tint[2] * self.eyelash_tint[2])
+                elif "face_base" in mlow:
+                    tint = (tint[0] * self.skin_tint[0], tint[1] * self.skin_tint[1], tint[2] * self.skin_tint[2])
+            elif gp.mat_kind == 3:
+                tint = (tint[0] * self.hair_tint[0], tint[1] * self.hair_tint[1], tint[2] * self.hair_tint[2])
+            elif gp.mat_kind == 1:
+                tint = (tint[0] * self.skin_tint[0], tint[1] * self.skin_tint[1], tint[2] * self.skin_tint[2])
+            return hidden, tint, alpha
 
         def _bind_tex(unit: int, tex_id: int, flag_loc: int) -> None:
             if tex_id:
@@ -1167,8 +1247,9 @@ class StarlitGLViewport(QOpenGLWidget):
             else:
                 GL.glUniform1i(flag_loc, 0)
 
-        def _draw_prim(gp: _GpuPrimitive) -> None:
+        def _draw_prim(gp: _GpuPrimitive, tint: tuple[float, float, float], alpha: float) -> None:
             GL.glUniform1i(u_mkind, gp.mat_kind)
+            GL.glUniform1f(u_part_alpha, float(alpha))
             _bind_tex(0, gp.tex_id, u_has_tex)
             _bind_tex(1, gp.lut_id, u_has_lut)
             _bind_tex(2, gp.sdw_id, u_has_sdw)
@@ -1176,12 +1257,12 @@ class StarlitGLViewport(QOpenGLWidget):
             _bind_tex(4, gp.ref_id, u_has_ref)
             _bind_tex(5, gp.cheek_id, u_has_chk)
             if gp.tex_id:
-                GL.glUniform3f(u_base_col, *(self.skin_tint if gp.mat_kind == 1 else (1.0, 1.0, 1.0)))
+                GL.glUniform3f(u_base_col, float(tint[0]), float(tint[1]), float(tint[2]))
             else:
                 if gp.mat_kind in (1, 2):
-                    GL.glUniform3f(u_base_col, 0.99 * self.skin_tint[0], 0.89 * self.skin_tint[1], 0.83 * self.skin_tint[2])
+                    GL.glUniform3f(u_base_col, 0.99 * tint[0], 0.89 * tint[1], 0.83 * tint[2])
                 else:
-                    GL.glUniform3f(u_base_col, 0.78, 0.82, 0.92)
+                    GL.glUniform3f(u_base_col, 0.78 * tint[0], 0.82 * tint[1], 0.92 * tint[2])
             GL.glBindVertexArray(gp.vao)
             GL.glDrawElements(GL.GL_TRIANGLES, gp.index_count, GL.GL_UNSIGNED_INT, ctypes.c_void_p(0))
 
@@ -1197,22 +1278,27 @@ class StarlitGLViewport(QOpenGLWidget):
             GL.glUniformMatrix4fv(u_model, 1, GL.GL_TRUE, model_mat)
             GL.glUniform1i(u_def, 1 if deform_chest else 0)
             for gp in prims:
-                if gp.is_outline or gp.alpha_mode == "blend":
+                hidden, tint, alpha = _prim_override(gp)
+                if hidden or gp.is_outline or gp.alpha_mode == "blend" or alpha < 0.985:
                     continue
                 GL.glUniform1i(u_amode, 1 if gp.alpha_mode == "mask" else 0)
-                _draw_prim(gp)
+                _draw_prim(gp, tint, 1.0)
 
         # Surface-Tinted Delicate Cel Outlines
         if self.show_outline:
             GL.glEnable(GL.GL_CULL_FACE)
             GL.glCullFace(GL.GL_FRONT)
             GL.glUniform1i(u_is_out, 1)
+            GL.glUniform1f(u_part_alpha, 1.0)
             for prims, model_mat, deform_chest in self._gpu_groups:
                 GL.glUniformMatrix4fv(u_mvp, 1, GL.GL_TRUE, vp @ model_mat)
                 GL.glUniformMatrix4fv(u_model, 1, GL.GL_TRUE, model_mat)
                 GL.glUniform1i(u_def, 1 if deform_chest else 0)
                 for gp in prims:
                     if not gp.is_outline:
+                        continue
+                    hidden, _, alpha = _prim_override(gp)
+                    if hidden or alpha < 0.35:
                         continue
                     GL.glUniform1i(u_mkind, gp.mat_kind)
                     _bind_tex(0, gp.tex_id, u_has_tex)
@@ -1234,9 +1320,12 @@ class StarlitGLViewport(QOpenGLWidget):
             GL.glUniformMatrix4fv(u_model, 1, GL.GL_TRUE, model_mat)
             GL.glUniform1i(u_def, 1 if deform_chest else 0)
             for gp in prims:
-                if gp.is_outline or gp.alpha_mode != "blend":
+                hidden, tint, alpha = _prim_override(gp)
+                if hidden or gp.is_outline:
                     continue
-                _draw_prim(gp)
+                if gp.alpha_mode != "blend" and alpha >= 0.985:
+                    continue
+                _draw_prim(gp, tint, alpha)
 
         GL.glDepthMask(GL.GL_TRUE)
         GL.glDepthFunc(GL.GL_LESS)

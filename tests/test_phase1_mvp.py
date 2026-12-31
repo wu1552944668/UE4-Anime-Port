@@ -476,6 +476,45 @@ class TestHeadlessCookerAndVisualGate(unittest.TestCase):
             self.assertEqual(len(m["entries"]), 1)
             self.assertEqual(m["entries"][0]["entry_id"], "b_cos004")
 
+    def test_part_library_split_classify_and_stocking_baker(self) -> None:
+        from PIL import Image
+        from tools.blender_ue4_helpers.starlit_part_assembler import parse_assembly_args
+        from tools.ue4_mod_cli.part_library import (
+            bake_stocking_overlay_png,
+            classify_primitive_layer,
+            extract_submesh_gltf_part,
+        )
+
+        self.assertEqual(classify_primitive_layer("MI_body_skin", 0.0, 1.4, True), "base_body")
+        self.assertEqual(classify_primitive_layer("MI_skirt_a", 0.5, 0.9, False), "bottoms")
+        self.assertEqual(classify_primitive_layer("MI_jacket_outer", 0.9, 1.4, False), "outerwear")
+        self.assertEqual(parse_assembly_args(["blender", "--", "--job", "a.json"])["job"], "a.json")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            gltf = root / "sample.gltf"
+            (root / "sample.bin").write_bytes(b"\x00" * 32)
+            gltf.write_text(
+                json.dumps(
+                    {
+                        "asset": {"version": "2.0"},
+                        "buffers": [{"uri": "sample.bin", "byteLength": 32}],
+                        "materials": [{"name": "MI_top"}, {"name": "MI_skirt"}],
+                        "meshes": [{"primitives": [{"material": 0}, {"material": 1}]}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            entry = extract_submesh_gltf_part(gltf, ["MI_top"], "tops", "Test Top", root / "lib")
+            self.assertEqual(entry["prim_count"], 1)
+            self.assertTrue(Path(entry["gltf_path"]).exists())
+
+            skin_in = root / "skin.png"
+            skin_out = root / "skin_stk.png"
+            Image.new("RGBA", (64, 64), (245, 220, 205, 255)).save(skin_in)
+            bake_stocking_overlay_png(skin_in, skin_out, mode=1, color_rgb=(0.05, 0.05, 0.07), opacity=0.75, height_ratio=0.8)
+            self.assertTrue(skin_out.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

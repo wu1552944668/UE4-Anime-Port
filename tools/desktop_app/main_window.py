@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -57,6 +58,15 @@ from tools.ue4_mod_cli.costume_workspace import (
     set_workspace_entry_enabled,
 )
 from tools.ue4_mod_cli.graphics_tuner import GRAPHICS_PRESETS, apply_real_game_graphics_preset
+from tools.ue4_mod_cli.part_library import (
+    FACE_MAKEUP_PRESETS,
+    PART_CATEGORIES,
+    STOCKING_PRESETS,
+    bake_stocking_overlay_png,
+    classify_primitive_layer,
+    extract_submesh_gltf_part,
+    load_part_library_index,
+)
 from tools.ue4_mod_cli.mod_catalog import (
     delete_mod,
     import_mod_pak,
@@ -442,6 +452,10 @@ class StarlitMakerWindow(QMainWindow):
     @property
     def costume_workspace_dir(self) -> Path:
         return self.repo_root / "local_assets" / "costume_workspace"
+
+    @property
+    def part_library_dir(self) -> Path:
+        return self.repo_root / "local_assets" / "part_library"
 
     def _is_unified_workspace_active(self) -> bool:
         return (self.costume_workspace_dir / "manifest.json").exists()
@@ -914,14 +928,164 @@ class StarlitMakerWindow(QMainWindow):
         ol.addWidget(self.official_cos_list, 1)
 
         self.costume_tabs.addTab(off_tab, "👗 官方原版服装")
+
+        # ---------------- Tab 3: Koikatsu-Style Layered Wardrobe & Stockings & Zone Editor ----------------
+        layer_scroll = QScrollArea()
+        layer_scroll.setWidgetResizable(True)
+        layer_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        layer_w = QWidget()
+        ll = QVBoxLayout(layer_w)
+        ll.setContentsMargins(8, 8, 8, 8)
+        ll.setSpacing(8)
+
+        # A. Stockings / Socks Overlay
+        t_stk = QLabel("🧦 丝袜 / 过膝袜 / 渔网袜叠层（实时叠加任意服装）")
+        t_stk.setObjectName("secTitle")
+        ll.addWidget(t_stk)
+
+        stk_box = QFrame()
+        stk_box.setObjectName("cardBox")
+        sl = QVBoxLayout(stk_box)
+        sl.setContentsMargins(8, 8, 8, 8)
+        sl.setSpacing(6)
+        stk_grid = QGridLayout()
+        stk_grid.setSpacing(4)
+        for idx, (pkey, pmeta) in enumerate(STOCKING_PRESETS.items()):
+            b = QPushButton(pmeta["label"].split(" (")[0])
+            b.setToolTip(pmeta["label"])
+            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.clicked.connect(lambda _=False, k=pkey: self._apply_stocking_preset(k))
+            stk_grid.addWidget(b, idx // 4, idx % 4)
+        sl.addLayout(stk_grid)
+        self.stk_opacity_slider = SliderRow("丝袜浓度 / 丹尼数 (Opacity)", 0.0, 0.96, 0.02, 0.0, self._on_stocking_opacity_changed)
+        self.stk_height_slider = SliderRow("袜筒高度 (短袜→过膝→连裤)", 0.25, 0.95, 0.02, 0.78, self._on_stocking_height_changed)
+        sl.addWidget(self.stk_opacity_slider)
+        sl.addWidget(self.stk_height_slider)
+        ll.addWidget(stk_box)
+
+        # B. Current Costume Material Zone Controls + 1-Click Split to Part Library
+        t_zn = QLabel("✂️ 当前服装材质分区（显隐 / 染色 / 半透明 / 拆件入库）")
+        t_zn.setObjectName("secTitle")
+        ll.addWidget(t_zn)
+
+        zn_box = QFrame()
+        zn_box.setObjectName("cardBox")
+        zl = QVBoxLayout(zn_box)
+        zl.setContentsMargins(8, 8, 8, 8)
+        zl.setSpacing(6)
+        self.zone_list = QListWidget()
+        self.zone_list.setMaximumHeight(130)
+        zl.addWidget(self.zone_list)
+        zn_btns = QHBoxLayout()
+        zn_btns.setSpacing(4)
+        for txt, fn in [
+            ("👁️ 显隐", self._toggle_selected_zone_hidden),
+            ("🎨 染色", self._tint_selected_zone),
+            ("💧 半透", self._cycle_selected_zone_alpha),
+            ("✂️ 拆出部件", self._extract_selected_zone_part),
+            ("↺ 重置", self._reset_all_zone_overrides),
+        ]:
+            b = QPushButton(txt)
+            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.clicked.connect(fn)
+            zn_btns.addWidget(b)
+        zl.addLayout(zn_btns)
+        ll.addWidget(zn_box)
+
+        # C. Koikatsu 7-Layer 3D Wardrobe Assembler
+        t_asm = QLabel("🧩 恋活式 7 层自由叠穿拼装台（实时合穿 + Blender 合模导出）")
+        t_asm.setObjectName("secTitle")
+        ll.addWidget(t_asm)
+
+        asm_box = QFrame()
+        asm_box.setObjectName("cardBox")
+        al = QVBoxLayout(asm_box)
+        al.setContentsMargins(8, 8, 8, 8)
+        al.setSpacing(5)
+        self.layer_combos: dict[str, QComboBox] = {}
+        for cat_key, cat_label in PART_CATEGORIES:
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            lbl = QLabel(cat_label)
+            lbl.setMinimumWidth(98)
+            cb = QComboBox()
+            _configure_compact_combo(cb, 10)
+            cb.addItem("（不穿 / 空）", "")
+            cb.currentIndexChanged.connect(lambda _=0: self._preview_layered_wardrobe_if_any())
+            self.layer_combos[cat_key] = cb
+            row.addWidget(lbl, 0)
+            row.addWidget(cb, 1)
+            al.addLayout(row)
+
+        asm_btns = QHBoxLayout()
+        asm_btns.setSpacing(6)
+        btn_prev_lay = QPushButton("👗 刷新 3D 叠穿预览")
+        btn_prev_lay.clicked.connect(self._preview_layered_wardrobe)
+        btn_bake_lay = QPushButton("⚡ Blender 合模导出 FBX")
+        btn_bake_lay.setObjectName("cyanBtn")
+        btn_bake_lay.clicked.connect(self._bake_layered_outfit_blender)
+        asm_btns.addWidget(btn_prev_lay, 1)
+        asm_btns.addWidget(btn_bake_lay, 1)
+        al.addLayout(asm_btns)
+        ll.addWidget(asm_box)
+        ll.addStretch()
+
+        layer_scroll.setWidget(layer_w)
+        self.costume_tabs.addTab(layer_scroll, "🎨 分层叠穿")
+
         lay.addWidget(self.costume_tabs, 1)
         return w
 
     def _build_hair_face_page(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(8)
+
+        # Koikatsu-style Face Makeup / Eyelash / Iris / Eyebrow / Hair Color Customizer
+        t_mk = QLabel("💄 恋活式五官妆容与发色（睫毛 / 瞳孔 / 眉毛 / 腮红 / 泪光）")
+        t_mk.setObjectName("secTitle")
+        lay.addWidget(t_mk)
+
+        mk_box = QFrame()
+        mk_box.setObjectName("cardBox")
+        ml = QVBoxLayout(mk_box)
+        ml.setContentsMargins(8, 8, 8, 8)
+        ml.setSpacing(6)
+
+        pre_row = QHBoxLayout()
+        pre_row.setSpacing(4)
+        for pk, pm in FACE_MAKEUP_PRESETS.items():
+            b = QPushButton(pm["label"].split(" ")[0])
+            b.setToolTip(pm["label"])
+            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.clicked.connect(lambda _=False, k=pk: self._apply_face_makeup_preset(k))
+            pre_row.addWidget(b)
+        ml.addLayout(pre_row)
+
+        col_row = QHBoxLayout()
+        col_row.setSpacing(4)
+        for lbl, attr in [
+            ("👁️瞳孔", "iris_tint"),
+            ("✨睫毛", "eyelash_tint"),
+            ("〰️眉毛", "eyebrow_tint"),
+            ("💇发色", "hair_tint"),
+            ("🧴肤色", "skin_tint"),
+        ]:
+            b = QPushButton(lbl)
+            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.clicked.connect(lambda _=False, a=attr, t=lbl: self._pick_viewport_tint(a, t))
+            col_row.addWidget(b)
+        ml.addLayout(col_row)
+
+        blush_row = QHBoxLayout()
+        self.blush_slider = SliderRow("🌸 腮红浓淡", 0.0, 1.0, 0.02, 0.44, self._on_blush_changed)
+        self.chk_tears = QCheckBox("💧 泪光")
+        self.chk_tears.toggled.connect(self._on_tears_toggled)
+        blush_row.addWidget(self.blush_slider, 1)
+        blush_row.addWidget(self.chk_tears, 0)
+        ml.addLayout(blush_row)
+        lay.addWidget(mk_box)
 
         t2 = QLabel("🎤 35 位原版偶像 — 单击立即切换右侧 3D 人物真脸部与发型")
         t2.setObjectName("secTitle")
@@ -941,7 +1105,7 @@ class StarlitMakerWindow(QMainWindow):
         lay.addWidget(t1)
 
         self.tryon_hair_list = QListWidget()
-        self.tryon_hair_list.setMaximumHeight(150)
+        self.tryon_hair_list.setMaximumHeight(110)
         self.tryon_hair_list.itemClicked.connect(self._on_tryon_hair_clicked)
         lay.addWidget(self.tryon_hair_list)
         return w
@@ -1117,6 +1281,7 @@ class StarlitMakerWindow(QMainWindow):
 
         self._populate_tryon_lists()
         self._populate_official_costumes()
+        self._populate_part_library_combos()
         self._populate_idols_list()
         self._populate_mods_list()
         self._reload_cards_list()
@@ -1349,6 +1514,290 @@ class StarlitMakerWindow(QMainWindow):
         idol_txt = self._idol_display_name(self.state["idol_id"])
         cos_txt = self._current_costume_label or "未加载"
         self.mesh_info_lbl.setText(f"3D 实时渲染: {idol_txt} + {cos_txt} ({b_verts + f_verts + h_verts:,} 顶点)")
+        self._refresh_zone_list()
+
+    # ------------------------------------------------------------------
+    # Koikatsu-Style Face Makeup, Stockings, Material Zones & 7-Layer Wardrobe
+    # ------------------------------------------------------------------
+    def _apply_face_makeup_preset(self, preset_key: str) -> None:
+        pm = FACE_MAKEUP_PRESETS.get(preset_key)
+        if not pm:
+            return
+        self.viewport.iris_tint = tuple(pm["iris_tint"])
+        self.viewport.eyebrow_tint = tuple(pm["eyebrow_tint"])
+        self.viewport.eyelash_tint = tuple(pm["eyelash_tint"])
+        self.viewport.hair_tint = tuple(pm["hair_tint"])
+        self.viewport.skin_tint = tuple(pm["skin_tint"])
+        self.viewport.blush_strength = float(pm["blush_strength"])
+        self.viewport.show_tears = bool(pm["show_tears"])
+        if hasattr(self, "blush_slider"):
+            self.blush_slider.set_value(self.viewport.blush_strength)
+        if hasattr(self, "chk_tears"):
+            self.chk_tears.setChecked(self.viewport.show_tears)
+        self.viewport.update()
+
+    def _pick_viewport_tint(self, attr_name: str, label: str) -> None:
+        cur = getattr(self.viewport, attr_name, (1.0, 1.0, 1.0))
+        init = QColor(int(min(255, cur[0] * 255)), int(min(255, cur[1] * 255)), int(min(255, cur[2] * 255)))
+        chosen = QColorDialog.getColor(init, self, f"选择 {label} 染色")
+        if not chosen.isValid():
+            return
+        setattr(self.viewport, attr_name, (chosen.redF(), chosen.greenF(), chosen.blueF()))
+        self.viewport.update()
+
+    def _on_blush_changed(self, val: float) -> None:
+        self.viewport.blush_strength = float(val)
+        self.viewport.update()
+
+    def _on_tears_toggled(self, checked: bool) -> None:
+        self.viewport.show_tears = bool(checked)
+        self.viewport.update()
+
+    def _apply_stocking_preset(self, preset_key: str) -> None:
+        pm = STOCKING_PRESETS.get(preset_key)
+        if not pm:
+            return
+        self.viewport.stocking_mode = int(pm["mode"])
+        self.viewport.stocking_color = tuple(pm["color"])
+        self.viewport.stocking_opacity = float(pm["opacity"])
+        self.viewport.stocking_height = float(pm["height"])
+        self.stk_opacity_slider.set_value(self.viewport.stocking_opacity)
+        self.stk_height_slider.set_value(self.viewport.stocking_height)
+        self.viewport.update()
+
+    def _on_stocking_opacity_changed(self, val: float) -> None:
+        self.viewport.stocking_opacity = float(val)
+        if val > 0.01 and self.viewport.stocking_mode == 0:
+            self.viewport.stocking_mode = 1
+        elif val <= 0.01:
+            self.viewport.stocking_mode = 0
+        self.viewport.update()
+
+    def _on_stocking_height_changed(self, val: float) -> None:
+        self.viewport.stocking_height = float(val)
+        self.viewport.update()
+
+    def _refresh_zone_list(self) -> None:
+        if not hasattr(self, "zone_list"):
+            return
+        self.zone_list.clear()
+        mdl = self._current_body_model
+        if not mdl:
+            return
+        seen: set[str] = set()
+        for prim in mdl.primitives:
+            if prim.is_outline:
+                continue
+            mname = prim.material_name or "default"
+            if mname in seen:
+                continue
+            seen.add(mname)
+            ov = self.viewport.material_overrides.get(mname, {})
+            hid = bool(ov.get("hidden", False))
+            alpha = float(ov.get("alpha", 1.0))
+            st = "🙈隐藏" if hid else (f"💧{int(alpha * 100)}%" if alpha < 0.99 else "👁️显示")
+            tag = "皮肤" if prim.is_skin else "布料"
+            it = QListWidgetItem(f"[{st}] [{tag}] {mname}")
+            it.setData(Qt.ItemDataRole.UserRole, mname)
+            if hid:
+                it.setForeground(QColor("#78829e"))
+            self.zone_list.addItem(it)
+
+    def _selected_zone_name(self) -> str:
+        it = self.zone_list.currentItem()
+        return str(it.data(Qt.ItemDataRole.UserRole) or "") if it else ""
+
+    def _toggle_selected_zone_hidden(self) -> None:
+        mname = self._selected_zone_name()
+        if not mname:
+            return
+        ov = dict(self.viewport.material_overrides.get(mname, {}))
+        ov["hidden"] = not bool(ov.get("hidden", False))
+        self.viewport.material_overrides[mname] = ov
+        self._refresh_zone_list()
+        self.viewport.update()
+
+    def _tint_selected_zone(self) -> None:
+        mname = self._selected_zone_name()
+        if not mname:
+            return
+        chosen = QColorDialog.getColor(QColor(255, 255, 255), self, f"为 {mname} 选择染色")
+        if not chosen.isValid():
+            return
+        ov = dict(self.viewport.material_overrides.get(mname, {}))
+        ov["tint"] = (chosen.redF(), chosen.greenF(), chosen.blueF())
+        self.viewport.material_overrides[mname] = ov
+        self.viewport.update()
+
+    def _cycle_selected_zone_alpha(self) -> None:
+        mname = self._selected_zone_name()
+        if not mname:
+            return
+        ov = dict(self.viewport.material_overrides.get(mname, {}))
+        cur = float(ov.get("alpha", 1.0))
+        ov["alpha"] = 0.55 if cur > 0.8 else (0.28 if cur > 0.4 else 1.0)
+        self.viewport.material_overrides[mname] = ov
+        self._refresh_zone_list()
+        self.viewport.update()
+
+    def _reset_all_zone_overrides(self) -> None:
+        self.viewport.material_overrides.clear()
+        self._refresh_zone_list()
+        self.viewport.update()
+
+    def _extract_selected_zone_part(self) -> None:
+        mname = self._selected_zone_name()
+        mdl = self._current_body_model
+        if not mname or not mdl or not mdl.gltf_path.exists():
+            QMessageBox.information(self, "提示", "请先选中当前服装的一个材质分区。")
+            return
+        cat_labels = [lbl for _, lbl in PART_CATEGORIES]
+        cat_keys = [k for k, _ in PART_CATEGORIES]
+        picked_lbl, ok = QInputDialog.getItem(self, "拆出部件入库", f"将材质分区 [{mname}] 归类到哪个叠穿层？", cat_labels, 2, False)
+        if not ok:
+            return
+        cat_key = cat_keys[cat_labels.index(picked_lbl)]
+        default_name = f"{self._current_costume_label}_{mname.split('_')[-1]}"
+        disp_name, ok2 = QInputDialog.getText(self, "命名部件", "输入部件显示名称:", text=default_name)
+        if not ok2 or not disp_name.strip():
+            return
+        try:
+            entry = extract_submesh_gltf_part(
+                source_gltf=mdl.gltf_path,
+                keep_material_names=[mname],
+                category=cat_key,
+                display_name=disp_name.strip(),
+                lib_dir=self.part_library_dir,
+                source_label=self._current_costume_label,
+            )
+            self._populate_part_library_combos()
+            QMessageBox.information(self, "拆件入库成功", f"已将 [{entry['display_name']}] 拆入 {picked_lbl} 部件库，现在可在下方叠穿拼装台自由搭配！")
+        except Exception as exc:
+            QMessageBox.warning(self, "拆件失败", str(exc))
+
+    def _populate_part_library_combos(self) -> None:
+        if not hasattr(self, "layer_combos"):
+            return
+        idx = load_part_library_index(self.part_library_dir)
+        by_cat: dict[str, list[dict[str, Any]]] = {}
+        for p in idx.get("parts", []):
+            by_cat.setdefault(p["category"], []).append(p)
+        self._syncing_layers_ui = True
+        for cat_key, cb in self.layer_combos.items():
+            prev = cb.currentData()
+            cb.clear()
+            cb.addItem("（不穿 / 空）", "")
+            for p in by_cat.get(cat_key, []):
+                cb.addItem(f"{p['display_name']}", p)
+            if prev:
+                for i in range(cb.count()):
+                    d = cb.itemData(i)
+                    if isinstance(d, dict) and isinstance(prev, dict) and d.get("part_id") == prev.get("part_id"):
+                        cb.setCurrentIndex(i)
+                        break
+        self._syncing_layers_ui = False
+
+    def _preview_layered_wardrobe_if_any(self) -> None:
+        if getattr(self, "_syncing_layers_ui", False):
+            return
+        if any(isinstance(cb.currentData(), dict) for cb in self.layer_combos.values()):
+            self._preview_layered_wardrobe()
+
+    def _preview_layered_wardrobe(self) -> None:
+        selected_parts = [cb.currentData() for cb in self.layer_combos.values() if isinstance(cb.currentData(), dict)]
+        if not selected_parts:
+            QMessageBox.information(self, "提示", "请先在上方 7 个叠穿层中至少选择一个部件。")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            loaded: list[LoadedModel] = []
+            for p in selected_parts:
+                gp = Path(p["gltf_path"])
+                if not gp.exists():
+                    continue
+                loaded.append(
+                    load_gltf_model(
+                        gp,
+                        fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
+                        fallback_skin_lut_png=self._current_skin_lut_png,
+                        retail_extractor=self.extractor,
+                    )
+                )
+            if not loaded:
+                return
+            self._current_body_model = merge_loaded_models(loaded)
+            self._current_costume_label = f"叠穿组合 ({len(loaded)}层)"
+            self._update_viewport_scene()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _bake_layered_outfit_blender(self) -> None:
+        selected_parts = [cb.currentData() for cb in self.layer_combos.values() if isinstance(cb.currentData(), dict)]
+        if not selected_parts:
+            QMessageBox.information(self, "提示", "请先在 7 层叠穿拼装台中选择要合并的部件。")
+            return
+        blender_exe = Path(self.cfg.get("tools", {}).get("blender_exe", ""))
+        if not blender_exe.exists():
+            QMessageBox.warning(self, "未找到 Blender", f"请在 ue4port.config.json 中配置有效的 blender_exe:\n{blender_exe}")
+            return
+        name, ok = QInputDialog.getText(self, "命名叠穿新服装", "输入合模导出名称:", text="CustomLayeredOutfit")
+        if not ok or not name.strip():
+            return
+        safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in name.strip()) or "CustomLayeredOutfit"
+        out_dir = self.work_dir / "layered_outfits" / safe_name
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_fbx = out_dir / f"SK_chr_body_{safe_name}.fbx"
+        rep_json = out_dir / "assembly_report.json"
+        job_json = out_dir / "assembly_job.json"
+        hidden_mats = [k for k, v in self.viewport.material_overrides.items() if isinstance(v, dict) and v.get("hidden")]
+
+        # Bake stocking overlay onto skin PNG if active
+        baked_skin = ""
+        if self.viewport.stocking_mode > 0 and self._current_skin_png and self._current_skin_png.exists():
+            skin_out = out_dir / f"T_chr_body_{safe_name}_skin_stocking.png"
+            bake_stocking_overlay_png(
+                self._current_skin_png,
+                skin_out,
+                self.viewport.stocking_mode,
+                self.viewport.stocking_color,
+                self.viewport.stocking_opacity,
+                self.viewport.stocking_height,
+            )
+            baked_skin = str(skin_out)
+
+        job_payload = {
+            "mesh_name": f"SK_chr_body_{safe_name}",
+            "output_fbx": str(out_fbx),
+            "report_json": str(rep_json),
+            "hidden_materials": hidden_mats,
+            "baked_skin_png": baked_skin,
+            "layers": [{"category": p["category"], "gltf_path": p["gltf_path"], "part_id": p["part_id"]} for p in selected_parts],
+        }
+        job_json.write_text(json.dumps(job_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        script = self.repo_root / "tools" / "blender_ue4_helpers" / "starlit_part_assembler.py"
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            proc = subprocess.run(
+                [str(blender_exe), "--background", "--python", str(script), "--", "--job", str(job_json)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0 or not out_fbx.exists():
+                QMessageBox.warning(self, "Blender 合模失败", (proc.stderr or proc.stdout)[-800:])
+                return
+            rep = json.loads(rep_json.read_text(encoding="utf-8")) if rep_json.exists() else {}
+            QMessageBox.information(
+                self,
+                "叠穿合模导出成功",
+                f"已通过 Blender 无头自动合模 + 防穿模处理！\n\n"
+                f"导出 FBX: {out_fbx}\n"
+                f"合并层数: {rep.get('layers_merged', len(selected_parts))} 层 | 顶点数: {rep.get('vertex_count', '?'):,}\n"
+                + (f"已烘焙丝袜皮肤贴图: {baked_skin}\n" if baked_skin else ""),
+            )
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _on_pose_changed(self, idx: int) -> None:
         if idx >= 0:
