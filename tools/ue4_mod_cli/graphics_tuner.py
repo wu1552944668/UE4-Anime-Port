@@ -94,19 +94,32 @@ def discover_starlit_executables(extra_game_root: Path | None = None) -> list[Pa
                 seen.add(key)
                 found.append(p.resolve())
 
-    rel_exe = Path("StarlitSeason/Binaries/Win64/StarlitSeason-Win64-Shipping.exe")
+    rel_exes = [
+        Path("StarlitSeason/Binaries/Win64/StarlitSeason-Win64-Shipping.exe"),
+        Path("StarlitSeason.exe"),
+    ]
     if extra_game_root:
-        _add(extra_game_root / rel_exe)
+        for rel in rel_exes:
+            _add(extra_game_root / rel)
 
     # Discover Steam libraries from Windows registry + libraryfolders.vdf
     steam_roots: list[Path] = []
     try:
         import winreg
 
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
-            sp, _ = winreg.QueryValueEx(k, "SteamPath")
-            if sp:
-                steam_roots.append(Path(sp))
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for sub in (r"Software\Valve\Steam", r"Software\WOW6432Node\Valve\Steam"):
+                try:
+                    with winreg.OpenKey(hive, sub) as k:
+                        for vname in ("SteamPath", "InstallPath"):
+                            try:
+                                sp, _ = winreg.QueryValueEx(k, vname)
+                                if sp:
+                                    steam_roots.append(Path(sp))
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
     except Exception:
         pass
 
@@ -117,8 +130,11 @@ def discover_starlit_executables(extra_game_root: Path | None = None) -> list[Pa
             for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
                 steam_roots.append(Path(m.group(1).replace("\\\\", "\\")))
 
-    for base in steam_roots + [Path("C:/Program Files (x86)/Steam"), Path("D:/SteamLibrary"), Path("E:/SteamLibrary")]:
-        _add(base / "steamapps/common/THE IDOLM@STER STARLIT SEASON" / rel_exe)
+    folder_names = ("StarlitSeason", "THE IDOLM@STER STARLIT SEASON")
+    for base in steam_roots + [Path("C:/Program Files (x86)/Steam"), Path("D:/steam"), Path("D:/SteamLibrary"), Path("E:/SteamLibrary")]:
+        for fname in folder_names:
+            for rel in rel_exes:
+                _add(base / "steamapps/common" / fname / rel)
 
     return found
 
