@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -642,7 +643,8 @@ class StarlitGLViewport(QOpenGLWidget):
 
         self._pending_models: list[tuple[LoadedModel, tuple[float, float, float], bool]] = []
         self._gpu_groups: list[tuple[list[_GpuPrimitive], np.ndarray, bool]] = []
-        self._tex_cache: dict[str, int] = {}
+        self._tex_cache: OrderedDict[str, int] = OrderedDict()
+        self._max_cached_textures = 48
 
         self._prog = 0
         self._shadow_prog = 0
@@ -904,9 +906,14 @@ class StarlitGLViewport(QOpenGLWidget):
             return 0
         key = f"{png_path.resolve()}:{'c' if clamp else 'r'}"
         if key in self._tex_cache:
+            self._tex_cache.move_to_end(key)
             return self._tex_cache[key]
-        img = Image.open(png_path).convert("RGBA")
-        raw = img.tobytes("raw", "RGBA")
+        with Image.open(png_path) as src_img:
+            img = src_img.convert("RGBA")
+            if max(img.width, img.height) > 2048:
+                img.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+            raw = img.tobytes("raw", "RGBA")
+            w, h = img.width, img.height
         tex_id = GL.glGenTextures(1)
         GL.glBindTexture(GL.GL_TEXTURE_2D, tex_id)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR_MIPMAP_LINEAR)
@@ -914,10 +921,39 @@ class StarlitGLViewport(QOpenGLWidget):
         wrap = GL.GL_CLAMP_TO_EDGE if clamp else GL.GL_REPEAT
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, wrap)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, wrap)
-        GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, img.width, img.height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, raw)
+        GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, w, h, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, raw)
         GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
         self._tex_cache[key] = tex_id
         return tex_id
+
+    def _active_texture_ids(self) -> set[int]:
+        active: set[int] = set()
+        for prims, _, _ in self._gpu_groups:
+            for gp in prims:
+                for tid in (gp.tex_id, gp.lut_id, gp.sdw_id, gp.nml_id, gp.ref_id, gp.cheek_id):
+                    if tid:
+                        active.add(tid)
+        return active
+
+    def _evict_lru_textures(self, max_keep: int | None = None) -> int:
+        """Delete oldest OpenGL textures beyond `max_keep` that are not bound to the current scene."""
+        limit = self._max_cached_textures if max_keep is None else max_keep
+        if len(self._tex_cache) <= limit:
+            return 0
+        active = self._active_texture_ids()
+        to_delete_keys: list[str] = []
+        to_delete_ids: list[int] = []
+        for k, tid in self._tex_cache.items():
+            if len(self._tex_cache) - len(to_delete_keys) <= limit:
+                break
+            if tid not in active:
+                to_delete_keys.append(k)
+                to_delete_ids.append(tid)
+        for k in to_delete_keys:
+            del self._tex_cache[k]
+        if to_delete_ids:
+            GL.glDeleteTextures(len(to_delete_ids), to_delete_ids)
+        return len(to_delete_ids)
 
     def _clear_gpu_groups(self) -> None:
         for prims, _, _ in self._gpu_groups:
@@ -976,6 +1012,7 @@ class StarlitGLViewport(QOpenGLWidget):
                 )
             GL.glBindVertexArray(0)
             self._gpu_groups.append((gpu_prims, _translation(*offset), deform_chest))
+        self._evict_lru_textures()
 
     def paintGL(self) -> None:
         lp = LIGHTING_PRESETS.get(self.lighting_preset, LIGHTING_PRESETS["stage_warm"])
