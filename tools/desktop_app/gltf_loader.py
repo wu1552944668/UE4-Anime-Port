@@ -1235,3 +1235,52 @@ class PakPreviewExtractor:
         gltfs = sorted(out.rglob("*.gltf"))
         pngs = sorted(out.rglob("*.png"))
         return {"slot": slot, "gltfs": gltfs, "pngs": pngs, "uasset_map": uasset_map}
+
+    def extract_workspace_entry_to_cache(self, entry_dir: Path, entry_id: str) -> dict[str, Any]:
+        """Extract an already-unpacked costume workspace entry directly via UModel (no repak unpack overhead)."""
+        slot = self.cache_root / "ws_entries" / entry_id
+        out = slot / "out"
+        matmaps_dir = slot / "matmaps"
+        if not (slot / "_done.flag").exists():
+            if slot.exists():
+                shutil.rmtree(slot, ignore_errors=True)
+            out.mkdir(parents=True, exist_ok=True)
+            matmaps_dir.mkdir(parents=True, exist_ok=True)
+
+            res = subprocess.run(
+                [str(self.umodel_exe), f"-path={entry_dir}", f"-out={out}", "-game=ue4.24", "-export", "-gltf", "-png", "*"],
+                capture_output=True,
+            )
+            exported_stems = {g.stem.lower() for g in out.rglob("*.gltf")}
+            sk_uassets = [u for u in sorted(entry_dir.rglob("SK_*.uasset")) if "/mesh/" in str(u).replace("\\", "/").lower()]
+            if res.returncode != 0 or any(u.stem.lower() not in exported_stems for u in sk_uassets):
+                for sk in sk_uassets:
+                    if sk.stem.lower() not in exported_stems:
+                        rel = str(sk.relative_to(entry_dir)).replace("\\", "/")
+                        subprocess.run(
+                            [str(self.umodel_exe), f"-path={entry_dir}", f"-out={out}", "-game=ue4.24", "-notex", "-export", "-gltf", rel],
+                            capture_output=True,
+                        )
+                for tex in sorted(entry_dir.rglob("*.uasset")):
+                    if "/texture/" in str(tex).replace("\\", "/").lower() and not tex.stem.startswith("MI_"):
+                        if not (out / tex.relative_to(entry_dir)).with_suffix(".png").exists():
+                            rel = str(tex.relative_to(entry_dir)).replace("\\", "/")
+                            subprocess.run(
+                                [str(self.umodel_exe), f"-path={entry_dir}", f"-out={out}", "-game=ue4.24", "-export", "-png", rel],
+                                capture_output=True,
+                            )
+
+            for g in sorted(out.rglob("*.gltf")):
+                matches = list(entry_dir.rglob(f"{g.stem}.uasset"))
+                if matches:
+                    mm = self._dump_sk_material_map(entry_dir, matches[0])
+                    (matmaps_dir / f"{g.stem}.matmap.json").write_text(
+                        json.dumps(mm, ensure_ascii=False), encoding="utf-8"
+                    )
+
+            (slot / "_done.flag").write_text("ok", encoding="utf-8")
+
+        uasset_map = {u.stem: u for u in entry_dir.rglob("*.uasset")}
+        gltfs = sorted(out.rglob("*.gltf"))
+        pngs = sorted(out.rglob("*.png"))
+        return {"slot": slot, "gltfs": gltfs, "pngs": pngs, "uasset_map": uasset_map}

@@ -441,6 +441,41 @@ class TestHeadlessCookerAndVisualGate(unittest.TestCase):
         for expected in ("ue4_blender_auto_prep", "ue4_blender_visual_gate", "ue4_headless_cook", "ue4_mods_audit"):
             self.assertIn(expected, names)
 
+    def test_costume_workspace_crud_and_exclusive_slot(self) -> None:
+        from tools.ue4_mod_cli.costume_workspace import (
+            delete_workspace_entries,
+            load_workspace_manifest,
+            rename_workspace_entry,
+            save_workspace_manifest,
+            set_workspace_entry_enabled,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td) / "ws"
+            trash = Path(td) / "trash"
+            (ws / "entries" / "a_cos004").mkdir(parents=True)
+            (ws / "entries" / "b_cos004").mkdir(parents=True)
+            save_workspace_manifest(
+                ws,
+                {
+                    "version": 1,
+                    "dirty": False,
+                    "entries": [
+                        {"entry_id": "a_cos004", "display_name": "Mod A", "target_slot": "chr_body_cos004", "enabled": True},
+                        {"entry_id": "b_cos004", "display_name": "Mod B", "target_slot": "chr_body_cos004", "enabled": False},
+                    ],
+                },
+            )
+            rename_workspace_entry(ws, "a_cos004", "Swimsuit A")
+            _, disabled = set_workspace_entry_enabled(ws, "b_cos004", True, exclusive_slot=True)
+            self.assertEqual(disabled, ["Swimsuit A"])
+            removed = delete_workspace_entries(ws, ["a_cos004"], trash)
+            self.assertEqual(removed, 1)
+            self.assertTrue((trash / "a_cos004").exists())
+            m = load_workspace_manifest(ws)
+            self.assertEqual(len(m["entries"]), 1)
+            self.assertEqual(m["entries"][0]["entry_id"], "b_cos004")
+
 
 if __name__ == "__main__":
     unittest.main()
