@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from .mod_catalog import organize_mods_by_category, scan_mods_dir
 from .pak_inspector import inspect_path
 from .staging import deploy_mod, pack_staging_dir, validate_staging_dir
 from .uasset_patcher import patch_json_file
@@ -102,6 +103,43 @@ def cmd_deploy(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mods_audit(args: argparse.Namespace) -> int:
+    cfg = _load_config(args.config)
+    mods_dir_str = args.mods_dir or cfg.get("game", {}).get("mods_dir", "")
+    if not mods_dir_str:
+        raise ValueError("Missing --mods-dir and game.mods_dir is not set in config.")
+    data = scan_mods_dir(Path(mods_dir_str))
+    if args.json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+        return 0
+    print(f"=== ~mods Audit: {data['mods_dir']} ===")
+    print(f"Total: {data['total_mods']} | Enabled: {data['enabled_mods']} | Conflicts: {data['conflict_count']}")
+    by_cat: dict[str, list[dict]] = {}
+    for m in data["mods"]:
+        by_cat.setdefault(m["category"], []).append(m)
+    for cat in sorted(by_cat):
+        label = data["categories"][cat]["label"]
+        print(f"\n[{cat}] {label} ({len(by_cat[cat])})")
+        for m in by_cat[cat]:
+            st = "ON " if m["enabled"] else "OFF"
+            cf = f" [CONFLICT:{len(m['conflicts'])}]" if m["conflicts"] else ""
+            print(f"  ({st}) {m['rel_path']} -> {m['summary_zh']}{cf}")
+    if data["conflicts"]:
+        print("\n=== Top Conflicts (same .uasset modified by multiple enabled paks) ===")
+        for c in data["conflicts"][:15]:
+            print(f"  * {c['asset_desc_zh']} -> winner: {c['winner']} ({len(c['mod_names'])} mods)")
+        if len(data["conflicts"]) > 15:
+            print(f"  ... +{len(data['conflicts']) - 15} more asset conflicts")
+    return 0
+
+
+def cmd_toolbox(args: argparse.Namespace) -> int:
+    from tools.toolbox_web.app import run_server
+
+    run_server(Path(args.config), host=args.host, port=args.port, open_browser=args.open)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ue4-mod-cli",
@@ -143,6 +181,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_dp.add_argument("--sig", default="", help="Fallback template .sig if missing.")
     p_dp.add_argument("--config", default="ue4port.config.json", help="Optional ue4port.config.json.")
     p_dp.set_defaults(func=cmd_deploy)
+
+    p_au = sub.add_parser("mods-audit", help="Categorize, explain, and detect conflicts in ~mods.")
+    p_au.add_argument("--mods-dir", default="", help="Target ~mods directory (defaults to config game.mods_dir).")
+    p_au.add_argument("--config", default="ue4port.config.json", help="Optional ue4port.config.json.")
+    p_au.add_argument("--json", action="store_true", help="Output JSON.")
+    p_au.set_defaults(func=cmd_mods_audit)
+
+    p_tb = sub.add_parser("toolbox", help="Launch local Web Toolbox UI for Mod Management & Parameter Studio.")
+    p_tb.add_argument("--config", default="ue4port.config.json", help="Path to ue4port.config.json.")
+    p_tb.add_argument("--host", default="127.0.0.1")
+    p_tb.add_argument("--port", type=int, default=8765)
+    p_tb.add_argument("--open", action="store_true", help="Open in default browser.")
+    p_tb.set_defaults(func=cmd_toolbox)
 
     return parser
 

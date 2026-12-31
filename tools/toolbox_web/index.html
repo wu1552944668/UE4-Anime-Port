@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>UE4-Anime-Port 工具箱 — 星耀季节 Mod 管理与参数工坊</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #181c26;
+    --panel-2: #1f2432;
+    --border: #2c3347;
+    --text: #e6e9f2;
+    --muted: #94a0b8;
+    --accent: #6c8cff;
+    --accent-2: #4dd0e1;
+    --ok: #3ddc84;
+    --warn: #ffb74d;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 16px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  .subtitle { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px;
+    padding: 5px 12px; font-size: 12px; color: var(--text);
+  }
+  .pill.danger { border-color: rgba(255,107,107,.5); color: var(--danger); }
+  .pill.ok { border-color: rgba(61,220,132,.4); color: var(--ok); }
+  .tabs {
+    display: flex; gap: 6px; padding: 12px 24px 0; border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  .tab {
+    padding: 10px 16px; cursor: pointer; border: none; background: transparent; color: var(--muted);
+    font-size: 14px; border-bottom: 2px solid transparent; transition: .15s;
+  }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; align-items: center; }
+  input[type="text"], select {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 12px; border-radius: 8px; font-size: 13px;
+  }
+  button {
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; transition: .15s;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0c1020; font-weight: 600; }
+  button.danger { background: rgba(255,107,107,.15); border-color: var(--danger); color: var(--danger); }
+  .cat-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .cat-btn { padding: 5px 12px; border-radius: 999px; font-size: 12px; }
+  .cat-btn.active { background: var(--accent); color: #0c1020; border-color: var(--accent); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 10px; overflow: hidden; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+  th { background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr.disabled { opacity: 0.55; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; background: var(--panel-2); border: 1px solid var(--border); }
+  .badge.conflict { background: rgba(255,107,107,.15); border-color: rgba(255,107,107,.45); color: var(--danger); }
+  .badge.ok { background: rgba(61,220,132,.12); border-color: rgba(61,220,132,.4); color: var(--ok); }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px; margin-bottom: 14px;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+  .slider-row { margin-bottom: 14px; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+  .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+  pre {
+    background: #0b0d12; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; font-size: 12px; overflow: auto; max-height: 420px; color: #bfe0ff;
+  }
+  .hidden { display: none; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--accent);
+    padding: 10px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>UE4-Anime-Port 工具箱</h1>
+    <div class="subtitle" id="modsDirLabel">正在加载 ~mods 目录...</div>
+  </div>
+  <div class="stats" id="statsBar"></div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="catalog">1. Mod 分类总览 & 开关</button>
+  <button class="tab" data-tab="conflicts">2. 冲突诊断 & 一键去重</button>
+  <button class="tab" data-tab="studio">3. 参数调节工坊 (合并方案)</button>
+</div>
+
+<main>
+  <!-- TAB 1: CATALOG -->
+  <section id="tab-catalog">
+    <div class="toolbar">
+      <input type="text" id="searchInput" placeholder="搜索 Mod 名称 / 用途 / 资产名 (如 MD_BodyType, cos021)..." style="min-width:300px;" />
+      <label style="font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px;">
+        <input type="checkbox" id="onlyConflictCheck" /> 仅看冲突项
+      </label>
+      <button onclick="loadCatalog()">刷新扫描</button>
+      <button class="primary" onclick="previewOrganize()">按分类整理根目录散落 Mod</button>
+    </div>
+    <div class="cat-bar" id="catBar"></div>
+    <div id="organizePreviewBox" class="card hidden"></div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:90px;">状态</th>
+          <th style="width:130px;">分类</th>
+          <th>Mod 路径 & 文件名</th>
+          <th>自动识别用途（中文说明）</th>
+          <th style="width:95px;">体积</th>
+          <th style="width:120px;">冲突 / 签名</th>
+        </tr>
+      </thead>
+      <tbody id="modsTableBody"></tbody>
+    </table>
+  </section>
+
+  <!-- TAB 2: CONFLICTS -->
+  <section id="tab-conflicts" class="hidden">
+    <div class="card" style="border-color: rgba(108,140,255,.4);">
+      <strong>为什么会冲突？</strong> UE4 加载 <code>~mods</code> 时，如果多个 <code>.pak</code> 包含同一个 <code>.uasset</code>（例如 <code>MD_BodyType</code> 或 <code>S4UPhotoModeConfig</code>），后加载的会直接覆盖先加载的。你可以点右侧按钮<strong>只保留你想生效的那一个</strong>（其余会安全改为 <code>.pak.disabled</code>，随时可恢复）。
+    </div>
+    <div id="conflictsList"></div>
+  </section>
+
+  <!-- TAB 3: PARAMETER STUDIO -->
+  <section id="tab-studio" class="hidden">
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0;">参数滑块（生成统一合并补丁）</h3>
+        <p style="font-size:12px; color:var(--muted);">
+          把零散的镜头、胸部物理、体型 Mod 合并成一份可控的 JSON 参数方案，配合 <code>UAssetGUI + repak</code> 编译为单一 <code>zz_UE4AnimePort_CustomParams.pak</code>。
+        </p>
+
+        <div class="slider-row">
+          <label><span>方案名称</span></label>
+          <input type="text" id="presetName" value="starlit_unified_params" style="width:100%;" />
+        </div>
+
+        <h4 style="color:var(--accent-2); margin:16px 0 8px;">摄像头 (S4UPhotoModeConfig / S4UCameraConfig)</h4>
+        <div class="slider-row">
+          <label><span>最低俯仰角 MinPitch (低角度)</span><strong id="v_minPitch">-75°</strong></label>
+          <input type="range" id="s_minPitch" min="-89" max="0" step="1" value="-75" />
+        </div>
+        <div class="slider-row">
+          <label><span>最高仰角 MaxPitch</span><strong id="v_maxPitch">75°</strong></label>
+          <input type="range" id="s_maxPitch" min="10" max="89" step="1" value="75" />
+        </div>
+        <div class="slider-row">
+          <label><span>最低机位高度 MinHeight</span><strong id="v_minHeight">10</strong></label>
+          <input type="range" id="s_minHeight" min="0" max="100" step="5" value="10" />
+        </div>
+        <div class="slider-row">
+          <label><span>最大缩放距离倍率 MaxDistance</span><strong id="v_maxDist">1.5x</strong></label>
+          <input type="range" id="s_maxDist" min="0.5" max="3.0" step="0.1" value="1.5" />
+        </div>
+
+        <h4 style="color:var(--accent-2); margin:16px 0 8px;">胸部物理 (MD_PhysicsCharaBustParam)</h4>
+        <div class="slider-row">
+          <label><span>弹簧刚度倍率 SpringStiffness (越低越软)</span><strong id="v_stiff">0.85x</strong></label>
+          <input type="range" id="s_stiff" min="0.3" max="1.5" step="0.05" value="0.85" />
+        </div>
+        <div class="slider-row">
+          <label><span>阻尼倍率 DampingRatio (越低晃动越久)</span><strong id="v_damp">0.80x</strong></label>
+          <input type="range" id="s_damp" min="0.3" max="1.5" step="0.05" value="0.80" />
+        </div>
+
+        <h4 style="color:var(--accent-2); margin:16px 0 8px;">体型与裙摆 (MD_BodyType)</h4>
+        <div class="slider-row">
+          <label><span>全局身高缩放倍率 HeightScale</span><strong id="v_height">1.00x</strong></label>
+          <input type="range" id="s_height" min="0.7" max="1.2" step="0.02" value="1.00" />
+        </div>
+
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button class="primary" onclick="savePresetSpec()">保存统一参数方案到 runs/presets/</button>
+          <button onclick="resetSliders()">恢复默认</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">实时补丁 JSON 预览 & 打包状态</h3>
+        <div id="toolsReadyBar" style="margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap;"></div>
+        <pre id="presetJsonPreview"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+let catalogData = null;
+let selectedCategory = 'ALL';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function fmtSize(b) {
+  if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
+  if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
+  if (b >= 1e3) return (b / 1e3).toFixed(1) + ' KB';
+  return b + ' B';
+}
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const t = btn.dataset.tab;
+    ['catalog', 'conflicts', 'studio'].forEach(id => {
+      document.getElementById('tab-' + id).classList.toggle('hidden', id !== t);
+    });
+  });
+});
+
+async function loadCatalog() {
+  const res = await fetch('/api/catalog');
+  catalogData = await res.json();
+  if (catalogData.error) { toast('错误: ' + catalogData.error); return; }
+
+  document.getElementById('modsDirLabel').textContent = '目录: ' + catalogData.mods_dir;
+  document.getElementById('statsBar').innerHTML = `
+    <span class="pill">总计 ${catalogData.total_mods} 个 Mod</span>
+    <span class="pill ok">已启用 ${catalogData.enabled_mods}</span>
+    <span class="pill ${catalogData.conflict_count > 0 ? 'danger' : 'ok'}">资产冲突 ${catalogData.conflict_count} 处</span>
+  `;
+
+  const tr = catalogData.tools_ready || {};
+  document.getElementById('toolsReadyBar').innerHTML = `
+    <span class="pill ${tr.ue4_cmd ? 'ok' : ''}">UE4.24: ${tr.ue4_cmd ? '就绪' : '未配置'}</span>
+    <span class="pill ${tr.uassetgui ? 'ok' : ''}">UAssetGUI: ${tr.uassetgui ? '就绪' : '待配置'}</span>
+    <span class="pill ${tr.repak ? 'ok' : ''}">repak: ${tr.repak ? '就绪' : '待配置'}</span>
+    <span class="pill ${tr.ue4ss ? 'ok' : ''}">RE-UE4SS: ${tr.ue4ss ? '就绪' : '待配置'}</span>
+  `;
+
+  renderCatBar();
+  renderModsTable();
+  renderConflicts();
+}
+
+function renderCatBar() {
+  const counts = { ALL: catalogData.mods.length };
+  catalogData.mods.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
+  let html = `<button class="cat-btn ${selectedCategory === 'ALL' ? 'active' : ''}" onclick="setCategory('ALL')">全部 (${counts.ALL})</button>`;
+  Object.entries(catalogData.categories).forEach(([code, meta]) => {
+    const c = counts[code] || 0;
+    if (c > 0) {
+      html += `<button class="cat-btn ${selectedCategory === code ? 'active' : ''}" onclick="setCategory('${code}')">${meta.label} (${c})</button>`;
+    }
+  });
+  document.getElementById('catBar').innerHTML = html;
+}
+
+function setCategory(cat) {
+  selectedCategory = cat;
+  renderCatBar();
+  renderModsTable();
+}
+
+function renderModsTable() {
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  const onlyConf = document.getElementById('onlyConflictCheck').checked;
+  const rows = catalogData.mods.filter(m => {
+    if (selectedCategory !== 'ALL' && m.category !== selectedCategory) return false;
+    if (onlyConf && m.conflicts.length === 0) return false;
+    if (q) {
+      const hay = (m.rel_path + ' ' + m.summary_zh + ' ' + m.asset_keys.join(' ')).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('modsTableBody').innerHTML = rows.map(m => `
+    <tr class="${m.enabled ? '' : 'disabled'}">
+      <td>
+        <button class="${m.enabled ? 'primary' : ''}" style="padding:4px 10px; font-size:12px;"
+          onclick="toggleMod('${encodeURIComponent(m.rel_path)}', ${!m.enabled})">
+          ${m.enabled ? '已启用' : '已禁用'}
+        </button>
+      </td>
+      <td><span class="badge">${m.category_label}</span></td>
+      <td>
+        <div style="font-weight:600; word-break:break-all;">${m.rel_path}</div>
+        <div style="font-size:11px; color:var(--muted); margin-top:2px;">资产数: ${m.asset_count}</div>
+      </td>
+      <td>${m.summary_zh}</td>
+      <td>${fmtSize(m.size_bytes)}</td>
+      <td>
+        ${m.conflicts.length > 0 ? `<span class="badge conflict">冲突 ${m.conflicts.length}</span>` : `<span class="badge ok">无冲突</span>`}
+        ${m.has_sig ? '' : `<span class="badge conflict" style="margin-left:4px;">缺.sig</span>`}
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderConflicts() {
+  const el = document.getElementById('conflictsList');
+  if (!catalogData.conflicts.length) {
+    el.innerHTML = '<div class="card"><span class="badge ok">太棒了！当前已启用的 Mod 之间没有任何资产覆盖冲突。</span></div>';
+    return;
+  }
+  el.innerHTML = catalogData.conflicts.map(c => `
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <strong style="color:var(--danger);">${c.asset_desc_zh}</strong>
+          <span class="badge" style="margin-left:8px;">${c.mod_names.length} 个 Mod 同时修改</span>
+        </div>
+        <div style="font-size:12px; color:var(--ok);">当前生效（胜出）: <code>${c.winner}</code></div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        ${c.mod_names.map(name => `
+          <div style="display:flex; justify-content:space-between; align-items:center; background:var(--panel-2); padding:8px 12px; border-radius:8px;">
+            <span><code>${name}</code> ${name === c.winner ? '<span class="badge ok" style="margin-left:6px;">当前胜出</span>' : ''}</span>
+            <button style="padding:4px 10px; font-size:12px;"
+              onclick='keepOnly(${JSON.stringify(name)}, ${JSON.stringify(c.mod_names)})'>
+              仅保留此项（禁用其他）
+            </button>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function toggleMod(encodedRel, enable) {
+  const rel_path = decodeURIComponent(encodedRel);
+  const res = await fetch('/api/mods/toggle', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ rel_path, enable })
+  });
+  const data = await res.json();
+  if (data.error) { toast('操作失败: ' + data.error); return; }
+  toast(`${enable ? '已启用' : '已禁用'}: ${rel_path}`);
+  loadCatalog();
+}
+
+async function keepOnly(keepRel, allList) {
+  const res = await fetch('/api/mods/keep-only', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ keep_rel_path: keepRel, disable_rel_paths: allList })
+  });
+  const data = await res.json();
+  if (data.error) { toast('操作失败: ' + data.error); return; }
+  toast(`已仅保留 ${keepRel}，其余冲突项已安全禁用`);
+  loadCatalog();
+}
+
+async function previewOrganize() {
+  const res = await fetch('/api/organize/preview');
+  const data = await res.json();
+  const box = document.getElementById('organizePreviewBox');
+  box.classList.remove('hidden');
+  if (data.move_count === 0) {
+    box.innerHTML = '<strong>根目录已经很整洁</strong>，没有需要按分类归档的散落 Mod。<button style="margin-left:12px;" onclick="this.parentElement.classList.add(\'hidden\')">关闭</button>';
+    return;
+  }
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <strong>整理预览：将把 ${data.move_count} 个根目录散落 Mod（连同 .sig/.json）归入分类子文件夹</strong>
+      <div style="display:flex; gap:8px;">
+        <button class="primary" onclick="applyOrganize()">确认执行整理</button>
+        <button onclick="document.getElementById('organizePreviewBox').classList.add('hidden')">取消</button>
+      </div>
+    </div>
+    <pre style="max-height:220px;">${data.moves.map(m => m.src + '  -->  ' + m.dst).join('\n')}</pre>
+  `;
+}
+
+async function applyOrganize() {
+  const res = await fetch('/api/organize/apply', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+  const data = await res.json();
+  document.getElementById('organizePreviewBox').classList.add('hidden');
+  toast(`整理完成！已归档 ${data.move_count} 个 Mod 到分类目录`);
+  loadCatalog();
+}
+
+function buildPresetSpec() {
+  const minPitch = Number(document.getElementById('s_minPitch').value);
+  const maxPitch = Number(document.getElementById('s_maxPitch').value);
+  const minHeight = Number(document.getElementById('s_minHeight').value);
+  const maxDist = Number(document.getElementById('s_maxDist').value);
+  const stiff = Number(document.getElementById('s_stiff').value);
+  const damp = Number(document.getElementById('s_damp').value);
+  const height = Number(document.getElementById('s_height').value);
+
+  document.getElementById('v_minPitch').textContent = minPitch + '°';
+  document.getElementById('v_maxPitch').textContent = maxPitch + '°';
+  document.getElementById('v_minHeight').textContent = minHeight;
+  document.getElementById('v_maxDist').textContent = maxDist.toFixed(1) + 'x';
+  document.getElementById('v_stiff').textContent = stiff.toFixed(2) + 'x';
+  document.getElementById('v_damp').textContent = damp.toFixed(2) + 'x';
+  document.getElementById('v_height').textContent = height.toFixed(2) + 'x';
+
+  const spec = {
+    name: document.getElementById('presetName').value,
+    output_pak_name: 'zz_UE4AnimePort_CustomParams.pak',
+    ue_version: 'VER_UE4_24',
+    targets: [
+      {
+        asset: 'StarlitSeason/Content/Config/S4U/S4UPhotoModeConfig.uasset',
+        ops: [
+          { op: 'set_property', name: 'MinPitch', value: minPitch, optional: true },
+          { op: 'set_property', name: 'MaxPitch', value: maxPitch, optional: true },
+          { op: 'set_property', name: 'MinHeight', value: minHeight, optional: true },
+          { op: 'scale_property', name: 'MaxDistance', factor: maxDist, optional: true }
+        ]
+      },
+      {
+        asset: 'StarlitSeason/Content/MD/Physics/MD_PhysicsCharaBustParam.uasset',
+        ops: [
+          { op: 'scale_property', name: 'SpringStiffness', factor: stiff, optional: true },
+          { op: 'scale_property', name: 'DampingRatio', factor: damp, optional: true }
+        ]
+      },
+      {
+        asset: 'StarlitSeason/Content/MD/Animation/MD_BodyType.uasset',
+        ops: [
+          { op: 'scale_property', name: 'HeightScale', factor: height, optional: true }
+        ]
+      }
+    ]
+  };
+  document.getElementById('presetJsonPreview').textContent = JSON.stringify(spec, null, 2);
+  return spec;
+}
+
+async function savePresetSpec() {
+  const spec = buildPresetSpec();
+  const res = await fetch('/api/presets/save', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(spec)
+  });
+  const data = await res.json();
+  if (data.error) { toast('保存失败: ' + data.error); return; }
+  toast('已保存参数方案: ' + data.saved_path);
+}
+
+function resetSliders() {
+  document.getElementById('s_minPitch').value = -75;
+  document.getElementById('s_maxPitch').value = 75;
+  document.getElementById('s_minHeight').value = 10;
+  document.getElementById('s_maxDist').value = 1.5;
+  document.getElementById('s_stiff').value = 0.85;
+  document.getElementById('s_damp').value = 0.80;
+  document.getElementById('s_height').value = 1.00;
+  buildPresetSpec();
+}
+
+['s_minPitch','s_maxPitch','s_minHeight','s_maxDist','s_stiff','s_damp','s_height','presetName'].forEach(id => {
+  document.getElementById(id).addEventListener('input', buildPresetSpec);
+});
+document.getElementById('searchInput').addEventListener('input', renderModsTable);
+document.getElementById('onlyConflictCheck').addEventListener('change', renderModsTable);
+
+buildPresetSpec();
+loadCatalog();
+</script>
+</body>
+</html>

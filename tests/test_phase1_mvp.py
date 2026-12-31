@@ -13,6 +13,11 @@ from tools.blender_ue4_helpers.starlit_preflight import (
     MeshContractInput,
     evaluate_starlit_contract,
 )
+from tools.ue4_mod_cli.mod_catalog import (
+    organize_mods_by_category,
+    scan_mods_dir,
+    toggle_mod,
+)
 from tools.ue4_mod_cli.pak_inspector import inspect_path
 from tools.ue4_mod_cli.staging import deploy_mod, validate_staging_dir
 from tools.ue4_mod_cli.uasset_patcher import apply_patch_ops
@@ -184,6 +189,39 @@ class TestDeployMod(unittest.TestCase):
             self.assertEqual(len(deployed), 2)
             self.assertTrue((mods_dir / "LowAngle.pak").exists())
             self.assertTrue((mods_dir / "LowAngle.sig").exists())
+
+
+class TestModCatalogAndOrganizer(unittest.TestCase):
+    def test_scan_conflicts_toggle_and_organize(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            mods = Path(td)
+            (mods / "a_cam.pak").write_bytes(b"\x00Config/S4U/S4UPhotoModeConfig.uasset\x00")
+            (mods / "a_cam.sig").write_bytes(b"SIG")
+            (mods / "z_cam.pak").write_bytes(b"\x00S4UPhotoModeConfig.uexp\x00")
+            (mods / "z_cam.sig").write_bytes(b"SIG")
+            (mods / "body_edit.pak").write_bytes(b"\x00MD/Animation/MD_BodyType.uasset\x00")
+            (mods / "body_edit.sig").write_bytes(b"SIG")
+
+            cat = scan_mods_dir(mods)
+            self.assertEqual(cat["total_mods"], 3)
+            self.assertEqual(cat["conflict_count"], 1)
+            self.assertEqual(cat["conflicts"][0]["asset_key"], "S4UPhotoModeConfig")
+            self.assertEqual(cat["conflicts"][0]["winner"], "z_cam.pak")
+
+            # Disable a_cam.pak -> conflict disappears
+            t = toggle_mod(mods, "a_cam.pak", False)
+            self.assertEqual(t["status"], "ok")
+            cat2 = scan_mods_dir(mods)
+            self.assertEqual(cat2["conflict_count"], 0)
+
+            # Organize dry-run & apply
+            plan = organize_mods_by_category(mods, apply=False)
+            self.assertEqual(plan["move_count"], 3)
+            done = organize_mods_by_category(mods, apply=True)
+            self.assertTrue(done["applied"])
+            self.assertTrue((mods / "01_Camera" / "z_cam.pak").exists())
+            self.assertTrue((mods / "01_Camera" / "z_cam.sig").exists())
+            self.assertTrue((mods / "02_Body_Skin" / "body_edit.pak").exists())
 
 
 if __name__ == "__main__":
