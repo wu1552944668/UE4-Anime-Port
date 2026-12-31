@@ -476,6 +476,10 @@ class StarlitMakerWindow(QMainWindow):
     def koikatsu_hair_dir(self) -> Path:
         return self.repo_root / "local_assets" / "koikatsu_hair_lib"
 
+    @property
+    def custom_hairs_dir(self) -> Path:
+        return self.repo_root / "local_assets" / "custom_hairs"
+
     def _is_unified_workspace_active(self) -> bool:
         return (self.costume_workspace_dir / "manifest.json").exists()
 
@@ -1730,10 +1734,17 @@ class StarlitMakerWindow(QMainWindow):
         for it in idx.get("items", []):
             by_cat.setdefault(it["category"], []).append(it)
 
-        labels = {"starlit": "⭐原版", **dict(KOIKATSU_HAIR_CATEGORIES)}
+        labels = {"starlit": "⭐原版/精品", **dict(KOIKATSU_HAIR_CATEGORIES)}
         idols = self.asset_db.get("idols", [])
+        custom_hairs: list[dict[str, Any]] = []
+        if self.custom_hairs_dir.exists():
+            for mf in sorted(self.custom_hairs_dir.glob("*/hair_meta.json")):
+                try:
+                    custom_hairs.append(json.loads(mf.read_text(encoding="utf-8")))
+                except Exception:
+                    continue
         for k, b in self.kk_hair_cat_btns.items():
-            cnt = len(idols) if k == "starlit" else len(by_cat.get(k, []))
+            cnt = (len(idols) + len(custom_hairs)) if k == "starlit" else len(by_cat.get(k, []))
             dot = "●" if k in self._active_kk_hair_parts else ""
             b.setText(f"{labels.get(k, k)}({cnt}){dot}")
             b.setChecked(k == self._active_kk_hair_cat)
@@ -1742,10 +1753,22 @@ class StarlitMakerWindow(QMainWindow):
             txt = " + ".join(p["display_name"] for p in self._active_kk_hair_parts.values())
             self.kk_hair_status_lbl.setText(f"当前恋活发型 ({len(self._active_kk_hair_parts)}件): {txt}")
         else:
-            self.kk_hair_status_lbl.setText("当前发型: 星耀季节原版（点击下方星耀35款或恋活前/后/侧/呆毛）")
+            self.kk_hair_status_lbl.setText("当前发型: 星耀季节原版 / 精修定制发型（点击卡片即刻换发）")
 
         self.kk_hair_grid.clear()
         if self._active_kk_hair_cat == "starlit":
+            # Show custom handcrafted studio hairs FIRST!
+            for ch in custom_hairs:
+                disp = str(ch.get("display_name", "定制发型"))
+                it = QListWidgetItem(f"✨{disp}")
+                it.setToolTip(f"精修定制 3D 发型: {disp}\nFBX: {ch.get('fbx_path', '')}")
+                it.setData(Qt.ItemDataRole.UserRole, {"_custom_studio_hair": ch})
+                tp = Path(ch.get("thumb_path", "")) if ch.get("thumb_path") else None
+                if tp and tp.exists():
+                    it.setIcon(QIcon(QPixmap(str(tp))))
+                else:
+                    it.setIcon(self._placeholder_card_icon(disp, size=(84, 84)))
+                self.kk_hair_grid.addItem(it)
             icon_root = self.extractor.cache_root / "official_icons"
             for idol in idols:
                 cid = str(idol["id"]).lower()
@@ -1825,6 +1848,25 @@ class StarlitMakerWindow(QMainWindow):
 
     def _on_kk_hair_card_clicked(self, item: QListWidgetItem) -> None:
         data = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data, dict) and data.get("_custom_studio_hair"):
+            ch = data["_custom_studio_hair"]
+            gp = Path(ch["gltf_path"])
+            if gp.exists():
+                mdl = load_gltf_model(gp, fallback_skin_png=self._current_skin_png, retail_extractor=self.extractor)
+                tp = Path(ch.get("texture_path", "")) if ch.get("texture_path") else None
+                lp = Path(ch.get("lut_path", "")) if ch.get("lut_path") else None
+                for prim in mdl.primitives:
+                    prim.is_hair = True
+                    prim.is_skin = False
+                    if tp and tp.exists():
+                        prim.texture_path = tp
+                    if lp and lp.exists():
+                        prim.lut_texture_path = lp
+                self._active_kk_hair_parts.clear()
+                self._current_hair_model = mdl
+                self._capture_orig_hair_textures()
+                self._update_viewport_scene()
+            return
         if isinstance(data, dict) and data.get("_starlit_idol_hair"):
             cid = str(data["_starlit_idol_hair"])
             self._active_kk_hair_parts.clear()
