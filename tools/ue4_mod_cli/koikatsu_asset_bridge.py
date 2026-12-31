@@ -190,22 +190,19 @@ def _normalize_kk_hair_mesh(pos: np.ndarray) -> np.ndarray:
 
 def _convert_kk_hair_mask_to_albedo(src_png: Path, dst_png: Path) -> Path:
     """Convert Koikatsu's RGB channel-packed hair shader mask (R=strand shade, G=gloss highlight,
-    B=root mask, A=alpha) into a clean anime chestnut albedo PNG (zero neon-green artifacts!)."""
+    B=root mask, A=alpha) into a clean anime chestnut albedo PNG (zero neon-red or neon-green!)."""
     with Image.open(src_png) as im:
         arr = np.asarray(im.convert("RGBA"), dtype=np.float32) / 255.0
     r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
-    # Detect channel-packed mask (green channel >> red/blue, typical Koikatsu hair gloss mask)
-    if float(g.mean()) > float(r.mean()) * 1.15 or float((g - r).max()) > 0.35:
-        # Synthesize clean anime strand shading from R (or luminance) + soft highlight from G
-        shade = np.clip(0.58 + 0.34 * r + 0.16 * g, 0.35, 1.0)
-        out = np.zeros_like(arr)
-        out[..., 0] = np.clip(0.68 * shade + 0.10 * g, 0.0, 1.0)
-        out[..., 1] = np.clip(0.45 * shade + 0.08 * g, 0.0, 1.0)
-        out[..., 2] = np.clip(0.39 * shade + 0.07 * g, 0.0, 1.0)
-        out[..., 3] = a
-        Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(str(dst_png))
-    else:
-        Image.fromarray(np.clip(arr * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(str(dst_png))
+    # Unconditionally synthesize clean anime strand shading from R/luminance + soft highlight from G
+    lum = np.clip(0.55 * r + 0.35 * g + 0.10 * b, 0.0, 1.0)
+    shade = np.clip(0.52 + 0.42 * lum, 0.36, 1.0)
+    out = np.zeros_like(arr)
+    out[..., 0] = np.clip(0.66 * shade + 0.08 * g, 0.0, 1.0)
+    out[..., 1] = np.clip(0.44 * shade + 0.06 * g, 0.0, 1.0)
+    out[..., 2] = np.clip(0.38 * shade + 0.05 * g, 0.0, 1.0)
+    out[..., 3] = a
+    Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(str(dst_png))
     return dst_png
 
 
