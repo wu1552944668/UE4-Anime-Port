@@ -21,6 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test-mod-pak", default="", help="Optional path to a ~mods .pak to preview during self-test.")
     parser.add_argument("--self-test-view", default="", help="Optional camera preset (full/upper/face/low/back) for self-test.")
     parser.add_argument("--self-test-tab", type=int, default=-1, help="Optional nav tab index (0..7) for self-test.")
+    parser.add_argument("--prewarm-mod-thumbs", action="store_true", help="Pre-render 3D thumbnails for all local mod costume cards.")
     args = parser.parse_args(argv)
 
     app = QApplication(sys.argv[:1])
@@ -38,16 +39,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test_view:
         win.viewport.set_view_preset(args.self_test_view)
 
-    if args.self_test_screenshot:
-        out_path = Path(args.self_test_screenshot)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
+    if args.prewarm_mod_thumbs or args.self_test_screenshot:
+        out_path = Path(args.self_test_screenshot) if args.self_test_screenshot else None
+        if out_path:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
 
         def _snap_and_quit() -> None:
+            if args.prewarm_mod_thumbs:
+                cnt = win._generate_all_mod_thumbnails(silent=True)
+                print(f"[PREWARM] Generated {cnt} real 3D mod costume thumbnails.")
+                win.load_official_costume_3d("cos001A")
             win.viewport.update()
             app.processEvents()
-            pix = win.grab()
-            pix.save(str(out_path), "PNG")
-            print(f"[SELF-TEST] Saved full desktop window screenshot: {out_path} ({out_path.stat().st_size:,} bytes)")
+            if out_path:
+                pix = win.grab()
+                pix.save(str(out_path), "PNG")
+                print(f"[SELF-TEST] Saved full desktop window screenshot: {out_path} ({out_path.stat().st_size:,} bytes)")
             app.quit()
 
         QTimer.singleShot(900, _snap_and_quit)

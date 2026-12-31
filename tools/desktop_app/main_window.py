@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtCore import QBuffer, QIODevice, QPoint, QSize, Qt
 from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QSplitter,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -138,6 +140,50 @@ QLineEdit, QComboBox, QDoubleSpinBox, QListWidget {
     border-radius: 6px;
     padding: 5px 7px;
     color: #eef1fa;
+}
+QListWidget#cardGrid {
+    background-color: #0d1018;
+    border: 1px solid #252c42;
+    border-radius: 8px;
+    padding: 4px;
+    outline: none;
+}
+QListWidget#cardGrid::item {
+    background-color: #171c2b;
+    border: 1px solid #2a334d;
+    border-radius: 8px;
+    padding: 4px;
+    margin: 3px;
+    color: #e9ecf5;
+    font-size: 11px;
+}
+QListWidget#cardGrid::item:selected {
+    background-color: rgba(255, 111, 165, 0.22);
+    border: 2px solid #ff6fa5;
+    color: #ffffff;
+}
+QListWidget#cardGrid::item:hover:!selected {
+    background-color: #20273b;
+    border-color: #56ccf2;
+}
+QTabWidget::pane {
+    border: 1px solid #262d42;
+    border-radius: 8px;
+    background-color: #131622;
+}
+QTabBar::tab {
+    background-color: #181d2c;
+    color: #9ba7c6;
+    padding: 7px 14px;
+    margin-right: 4px;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    font-weight: bold;
+}
+QTabBar::tab:selected {
+    background-color: #262e46;
+    color: #ffffff;
+    border-bottom: 2px solid #ff6fa5;
 }
 QSlider::groove:horizontal {
     height: 6px;
@@ -723,79 +769,114 @@ class StarlitMakerWindow(QMainWindow):
     def _build_costumes_page(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(6)
 
-        t2 = QLabel("🧩 本地 ~mods 服装库（单击 3D 试穿 · 右键或上方按钮管理）")
-        t2.setObjectName("secTitle")
-        lay.addWidget(t2)
+        self.costume_tabs = QTabWidget()
+
+        # ---------------- Tab 1: Local Mod Costume Visual Card Wall ----------------
+        mod_tab = QWidget()
+        ml = QVBoxLayout(mod_tab)
+        ml.setContentsMargins(8, 8, 8, 8)
+        ml.setSpacing(6)
 
         mod_flt = QHBoxLayout()
         mod_flt.setSpacing(6)
         self.mod_cos_search = QLineEdit()
-        self.mod_cos_search.setPlaceholderText("搜索本地 Mod 服装...")
+        self.mod_cos_search.setPlaceholderText("搜索本地服装 Mod（支持 Ctrl/Shift 多选批量删减）...")
         self.mod_cos_search.textChanged.connect(self._populate_tryon_lists)
         self.mod_cos_filter = QComboBox()
         self.mod_cos_filter.addItems(["全部", "已启用", "已禁用"])
         self.mod_cos_filter.currentIndexChanged.connect(self._populate_tryon_lists)
         mod_flt.addWidget(self.mod_cos_search, 1)
         mod_flt.addWidget(self.mod_cos_filter, 0)
-        lay.addLayout(mod_flt)
+        ml.addLayout(mod_flt)
 
-        # Full CRUD toolbar for costumes
         bar = QHBoxLayout()
         bar.setSpacing(4)
         for txt, tip, fn in [
             ("➕导入", "导入外部 .pak 或 .zip 服装 Mod 到 ~mods/04_Costumes", self._import_costume_mod),
             ("✏️改名", "重命名选中服装 Mod（同步改名 .sig）", self._rename_selected_costume_mod),
-            ("👁️启停", "启用或禁用选中服装 Mod", self._toggle_selected_costume_mod),
-            ("🗑️删除", "删除选中服装 Mod（移入待移除目录可找回）", self._delete_selected_costume_mod),
+            ("👁️启停", "启用或禁用选中服装 Mod（支持多选批量）", self._toggle_selected_costume_mod),
+            ("🗑️删除", "删除选中服装 Mod（支持多选批量，移入待移除可找回）", self._delete_selected_costume_mod),
+            ("🖼️刷图", "为所有本地服装 Mod 批量生成 3D 预览缩略图", self._generate_all_mod_thumbnails),
             ("📂定位", "在资源管理器中定位文件", self._reveal_selected_costume_mod),
-            ("📦glTF", "直接预览外部 .gltf 模型", self._open_external_gltf),
         ]:
             b = QPushButton(txt)
             b.setToolTip(tip)
             b.setStyleSheet("padding: 4px 7px; font-size: 12px;")
             b.clicked.connect(fn)
             bar.addWidget(b)
-        lay.addLayout(bar)
+        ml.addLayout(bar)
 
         self.tryon_cos_list = QListWidget()
-        self.tryon_cos_list.setMinimumHeight(175)
+        self.tryon_cos_list.setObjectName("cardGrid")
+        self.tryon_cos_list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.tryon_cos_list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.tryon_cos_list.setMovement(QListWidget.Movement.Static)
+        self.tryon_cos_list.setWrapping(True)
+        self.tryon_cos_list.setWordWrap(True)
+        self.tryon_cos_list.setSpacing(2)
+        self.tryon_cos_list.setIconSize(QSize(94, 126))
+        self.tryon_cos_list.setGridSize(QSize(114, 170))
+        self.tryon_cos_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.tryon_cos_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tryon_cos_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tryon_cos_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tryon_cos_list.customContextMenuRequested.connect(self._on_costume_mod_context_menu)
         self.tryon_cos_list.itemClicked.connect(self._on_tryon_costume_clicked)
-        lay.addWidget(self.tryon_cos_list, 1)
+        ml.addWidget(self.tryon_cos_list, 1)
 
         sub_row = QHBoxLayout()
         sub_row.setSpacing(6)
         sub_row.addWidget(QLabel("包内网格:"))
         self.submesh_combo = QComboBox()
-        _configure_compact_combo(self.submesh_combo, 12)
+        _configure_compact_combo(self.submesh_combo, 10)
         self.submesh_combo.setToolTip("当一个 .pak 内包含多套服装网格时，可在此自由切换")
         self.submesh_combo.currentIndexChanged.connect(self._on_submesh_combo_changed)
+        btn_ext_gltf = QPushButton("📦 外部glTF")
+        btn_ext_gltf.setStyleSheet("padding: 4px 8px; font-size: 12px;")
+        btn_ext_gltf.clicked.connect(self._open_external_gltf)
         sub_row.addWidget(self.submesh_combo, 1)
-        lay.addLayout(sub_row)
+        sub_row.addWidget(btn_ext_gltf, 0)
+        ml.addLayout(sub_row)
 
-        t1 = QLabel("👗 官方 108 套原版服装与私服库 — 单击 3D 试穿")
-        t1.setObjectName("secTitle")
-        lay.addWidget(t1)
+        self.costume_tabs.addTab(mod_tab, "🧩 本地 Mod 服装墙")
+
+        # ---------------- Tab 2: Official 108 Costumes Visual Card Wall ----------------
+        off_tab = QWidget()
+        ol = QVBoxLayout(off_tab)
+        ol.setContentsMargins(8, 8, 8, 8)
+        ol.setSpacing(6)
 
         search_row = QHBoxLayout()
         self.cos_search = QLineEdit()
-        self.cos_search.setPlaceholderText("搜索原版服装 (如 cos001, 私服, ゆかた)...")
+        self.cos_search.setPlaceholderText("搜索官方 108 套服装 (cos001, 私服, ゆかた)...")
         self.cos_search.textChanged.connect(self._populate_official_costumes)
         btn_scaf = QPushButton("🛠️ 建脚手架")
         btn_scaf.setToolTip("为当前选中的官方服装槽位生成新 Mod 移植目录脚手架")
         btn_scaf.clicked.connect(self._on_create_scaffold_btn)
         search_row.addWidget(self.cos_search, 1)
         search_row.addWidget(btn_scaf, 0)
-        lay.addLayout(search_row)
+        ol.addLayout(search_row)
 
         self.official_cos_list = QListWidget()
-        self.official_cos_list.setMinimumHeight(165)
+        self.official_cos_list.setObjectName("cardGrid")
+        self.official_cos_list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.official_cos_list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.official_cos_list.setMovement(QListWidget.Movement.Static)
+        self.official_cos_list.setWrapping(True)
+        self.official_cos_list.setWordWrap(True)
+        self.official_cos_list.setSpacing(2)
+        self.official_cos_list.setIconSize(QSize(94, 94))
+        self.official_cos_list.setGridSize(QSize(114, 144))
+        self.official_cos_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.official_cos_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.official_cos_list.itemClicked.connect(self._on_official_costume_clicked)
-        lay.addWidget(self.official_cos_list, 1)
+        ol.addWidget(self.official_cos_list, 1)
+
+        self.costume_tabs.addTab(off_tab, "👗 官方 108 套原版")
+        lay.addWidget(self.costume_tabs, 1)
         return w
 
     def _build_hair_face_page(self) -> QWidget:
@@ -1002,6 +1083,82 @@ class StarlitMakerWindow(QMainWindow):
         self._populate_mods_list()
         self._reload_cards_list()
 
+    def _mod_thumbs_dir(self) -> Path:
+        d = self.extractor.cache_root / "mod_thumbs"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _mod_thumb_path(self, pak_path: Path) -> Path:
+        sz = pak_path.stat().st_size if pak_path.exists() else 0
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in pak_path.stem)
+        return self._mod_thumbs_dir() / f"{safe}_{sz}.png"
+
+    def _placeholder_card_icon(self, badge: str, size: tuple[int, int] = (102, 136)) -> QIcon:
+        w, h = size
+        img = QImage(w, h, QImage.Format.Format_RGBA8888)
+        img.fill(QColor("#1a2034"))
+        p = QPainter(img)
+        p.setPen(QPen(QColor("#333d5c"), 2))
+        p.drawRoundedRect(2, 2, w - 4, h - 4, 8, 8)
+        p.setPen(QColor("#ff6fa5"))
+        p.setFont(QFont("Microsoft YaHei UI", 18, QFont.Weight.Bold))
+        p.drawText(img.rect().adjusted(0, -14, 0, 0), Qt.AlignmentFlag.AlignCenter, "👗")
+        p.setPen(QColor("#9ba7c6"))
+        p.setFont(QFont("Segoe UI", 8))
+        p.drawText(img.rect().adjusted(4, 34, -4, -4), Qt.AlignmentFlag.AlignCenter, badge[:14])
+        p.end()
+        return QIcon(QPixmap.fromImage(img))
+
+    def _capture_current_viewport_thumb(self, out_path: Path) -> None:
+        self.viewport.update()
+        QApplication.processEvents()
+        snap = self.viewport.capture_card_qimage()
+        if snap.isNull() or snap.width() < 20 or snap.height() < 20:
+            return
+        sw, sh = snap.width(), snap.height()
+        crop_w = min(sw, int(sh * 0.72))
+        cropped = snap.copy((sw - crop_w) // 2, 0, crop_w, sh).scaled(
+            144, 192, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation
+        )
+        cropped.save(str(out_path), "PNG")
+
+    def _generate_all_mod_thumbnails(self, silent: bool = False) -> int:
+        """Render real 3D OpenGL portrait thumbnails for every local ~mods costume card."""
+        prev_pose = self._current_pose
+        prev_view = (self.viewport.yaw, self.viewport.pitch, self.viewport.dist, self.viewport.target.copy())
+        self._current_pose = "idol_idle"
+        self.viewport.set_view_preset("full")
+        generated = 0
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for row in range(self.tryon_cos_list.count()):
+                it = self.tryon_cos_list.item(row)
+                m = it.data(Qt.ItemDataRole.UserRole)
+                if not isinstance(m, dict):
+                    continue
+                pak_path = Path(m["abs_path"])
+                if not pak_path.exists():
+                    continue
+                tpath = self._mod_thumb_path(pak_path)
+                sk_hint = [s for s in m.get("sk_body_meshes", []) if s.lower().startswith("sk_chr_body_")]
+                try:
+                    self.load_costume_pak_3d(pak_path, sk_stems_hint=sk_hint)
+                    QApplication.processEvents()
+                    self._capture_current_viewport_thumb(tpath)
+                    if tpath.exists():
+                        it.setIcon(QIcon(QPixmap(str(tpath))))
+                        generated += 1
+                except Exception:
+                    continue
+        finally:
+            self._current_pose = prev_pose
+            self.viewport.yaw, self.viewport.pitch, self.viewport.dist = prev_view[0], prev_view[1], prev_view[2]
+            self.viewport.target[:] = prev_view[3]
+            QApplication.restoreOverrideCursor()
+        if not silent:
+            QMessageBox.information(self, "缩略图刷新完成", f"已为 {generated} 套本地服装 Mod 生成 3D 实时缩略图！")
+        return generated
+
     def _populate_tryon_lists(self) -> None:
         self.tryon_cos_list.clear()
         self.tryon_hair_list.clear()
@@ -1026,8 +1183,16 @@ class StarlitMakerWindow(QMainWindow):
                 stem = Path(m["name"]).stem
                 if stem.lower().endswith(".pak"):
                     stem = stem[:-4]
-                it = QListWidgetItem(f"{st} {stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
+                clean_disp = stem.replace("_", " ").strip()
+                short_name = clean_disp if len(clean_disp) <= 18 else (clean_disp[:17] + "…")
+                it = QListWidgetItem(f"{st}{short_name}")
+                it.setToolTip(f"{m['rel_path']} ({size_mb:.1f} MB)\n{m['summary_zh']}\n\n单击 3D 试穿 · 右键重命名/删除/启停")
                 it.setData(Qt.ItemDataRole.UserRole, m)
+                tpath = self._mod_thumb_path(Path(m["abs_path"]))
+                if tpath.exists():
+                    it.setIcon(QIcon(QPixmap(str(tpath))))
+                else:
+                    it.setIcon(self._placeholder_card_icon(short_name))
                 if not m["enabled"]:
                     it.setForeground(QColor("#78829e"))
                 self.tryon_cos_list.addItem(it)
@@ -1381,11 +1546,56 @@ class StarlitMakerWindow(QMainWindow):
     def _rename_selected_costume_mod(self) -> None:
         self._rename_mod_entry(self._selected_costume_mod_entry())
 
+    def _selected_costume_mod_entries(self) -> list[dict[str, Any]]:
+        entries: list[dict[str, Any]] = []
+        for it in self.tryon_cos_list.selectedItems():
+            data = it.data(Qt.ItemDataRole.UserRole)
+            if isinstance(data, dict):
+                entries.append(data)
+        if not entries:
+            cur = self._selected_costume_mod_entry()
+            if cur:
+                entries.append(cur)
+        return entries
+
     def _toggle_selected_costume_mod(self) -> None:
-        self._toggle_mod_entry(self._selected_costume_mod_entry())
+        entries = self._selected_costume_mod_entries()
+        if not entries:
+            QMessageBox.information(self, "提示", "请先选中一个或多个服装 Mod 卡片。")
+            return
+        for e in entries:
+            try:
+                toggle_mod(self.mods_dir, e["rel_path"], not e["enabled"])
+            except Exception:
+                continue
+        self._refresh_all_data()
 
     def _delete_selected_costume_mod(self) -> None:
-        self._delete_mod_entry(self._selected_costume_mod_entry())
+        entries = self._selected_costume_mod_entries()
+        if not entries:
+            QMessageBox.information(self, "提示", "请先选中一个或多个服装 Mod 卡片。")
+            return
+        if len(entries) == 1:
+            self._delete_mod_entry(entries[0])
+            return
+        names = "\n".join(f"• {e['rel_path']}" for e in entries[:10])
+        if len(entries) > 10:
+            names += f"\n... 共 {len(entries)} 项"
+        reply = QMessageBox.question(
+            self,
+            "确认批量删除服装 Mod",
+            f"确定批量删除选中的 {len(entries)} 个服装 Mod 及其配套 .sig 吗？\n\n{names}\n\n（均安全移入 待移除\\04_手动删除的Mod\\ 可找回）",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        trash = self.repo_root / "待移除" / "04_手动删除的Mod"
+        for e in entries:
+            try:
+                delete_mod(self.mods_dir, e["rel_path"], trash_dir=trash)
+            except Exception:
+                continue
+        self._refresh_all_data()
 
     def _reveal_selected_costume_mod(self) -> None:
         self._reveal_mod_entry(self._selected_costume_mod_entry())
@@ -1492,13 +1702,28 @@ class StarlitMakerWindow(QMainWindow):
     def _populate_official_costumes(self) -> None:
         self.official_cos_list.clear()
         q = self.cos_search.text().strip().lower()
+        icon_root = self.extractor.cache_root / "official_icons"
+        icon_map: dict[str, Path] = {}
+        if icon_root.exists():
+            for p in icon_root.rglob("*.png"):
+                icon_map[p.stem.lower()] = p
+
         for c in self.asset_db.get("costumes", []):
             hay = f"{c['id']} {c['name_jp']} {c['name_en']} {c['ue4_folder']}".lower()
             if q and q not in hay:
                 continue
-            occ = f" [Mod占用:{len(c['matched_mods'])}]" if c["matched_mods"] else ""
-            it = QListWidgetItem(f"👗 {c['id']} | {c['name_jp']} ({c['name_en']}){occ}")
-            it.setData(Qt.ItemDataRole.UserRole, c["id"])
+            cid = c["id"]
+            short_jp = c["name_jp"] if len(c["name_jp"]) <= 9 else (c["name_jp"][:8] + "…")
+            occ = f" [{len(c['matched_mods'])}Mod]" if c["matched_mods"] else ""
+            it = QListWidgetItem(f"{cid}\n{short_jp}{occ}")
+            it.setToolTip(f"{cid} | {c['name_jp']} ({c['name_en']})\n槽位路径: {c['ue4_content_path']}")
+            it.setData(Qt.ItemDataRole.UserRole, cid)
+            ip = icon_map.get(f"wdt_{cid.lower()}") or icon_map.get(f"wdt_{cid.lower()[:6]}a")
+            if ip and ip.exists():
+                it.setIcon(QIcon(QPixmap(str(ip))))
+            else:
+                it.setIcon(self._placeholder_card_icon(cid, size=(102, 102)))
+            self.official_cos_list.addItem(it)
             self.official_cos_list.addItem(it)
 
     def _populate_idols_list(self) -> None:
