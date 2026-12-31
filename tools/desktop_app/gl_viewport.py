@@ -301,7 +301,7 @@ class StarlitGLViewport(QOpenGLWidget):
         QSurfaceFormat.setDefaultFormat(fmt)
         super().__init__(parent)
         self.setFormat(fmt)
-        self.setMinimumSize(520, 520)
+        self.setMinimumSize(420, 380)
 
         # Camera state (front-angled flattering idol portrait framing)
         self.yaw = 0.16

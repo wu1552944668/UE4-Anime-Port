@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -234,6 +234,20 @@ def _configure_compact_combo(cb: QComboBox, min_chars: int = 12) -> None:
     cb.setMinimumContentsLength(min_chars)
 
 
+class _DraggableBarFrame(QFrame):
+    """Allows dragging the window from any empty spot on the dark top/bottom studio bars."""
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            win = self.window()
+            wh = win.windowHandle() if win else None
+            if wh is not None:
+                wh.startSystemMove()
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+
 class StarlitMakerWindow(QMainWindow):
     """Native Qt6 + OpenGL 3D Maker Desktop Studio for Starlit Season."""
 
@@ -244,7 +258,6 @@ class StarlitMakerWindow(QMainWindow):
         self.cfg = json.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else {}
 
         self.setWindowTitle("UE4-Anime-Port Studio — 星耀季节原生 3D 捏人与 Mod 工具箱")
-        self.resize(1500, 900)
         self.setAcceptDrops(True)
         self.setStyleSheet(DARK_QSS)
 
@@ -302,8 +315,40 @@ class StarlitMakerWindow(QMainWindow):
         )
 
         self._build_ui()
+        self._fit_to_active_screen()
         self._refresh_all_data()
         self._autoload_initial_3d_character()
+
+    def _fit_to_active_screen(self) -> None:
+        """Center window safely inside the active monitor's availableGeometry (accounting for title bar & HiDPI)."""
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is None:
+            self.resize(1200, 680)
+            return
+        avail = screen.availableGeometry()
+        title_overhead = 42  # Reserve space for Windows native title bar above client geometry
+        border_margin = 24
+        client_w = min(max(960, avail.width() - border_margin * 2), 1420)
+        client_h = min(max(540, avail.height() - title_overhead - border_margin), 840)
+        client_x = avail.left() + max(8, (avail.width() - client_w) // 2)
+        extra_y = max(0, (avail.height() - title_overhead - client_h) // 2)
+        client_y = avail.top() + title_overhead + extra_y
+        self.setGeometry(client_x, client_y, client_w, client_h)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # Re-clamp if OS window manager pushed frameGeometry above screen top (e.g. stacked multi-monitor gap)
+        screen = self.screen() or QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            fg = self.frameGeometry()
+            nx, ny = fg.x(), fg.y()
+            if fg.top() < avail.top() + 4:
+                ny = avail.top() + 8
+            if fg.left() < avail.left():
+                nx = avail.left() + 8
+            if (nx, ny) != (fg.x(), fg.y()):
+                self.move(nx, ny)
 
     @property
     def mods_dir(self) -> Path:
@@ -329,25 +374,26 @@ class StarlitMakerWindow(QMainWindow):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # Top Status Header + Global Quick Idol Switcher
-        header = QFrame()
+        # Top Status Header + Global Quick Idol Switcher (draggable anywhere on empty background)
+        header = _DraggableBarFrame()
         header.setStyleSheet("background-color:#0e1019; border-bottom:1px solid #262d42;")
         h_lay = QHBoxLayout(header)
-        h_lay.setContentsMargins(14, 7, 14, 7)
-        h_lay.setSpacing(10)
-        title_lbl = QLabel("✨ UE4-Anime-Port 3D 工作室")
+        h_lay.setContentsMargins(12, 6, 12, 6)
+        h_lay.setSpacing(8)
+        title_lbl = QLabel("✨ 星耀季节 3D 工具箱")
         title_lbl.setStyleSheet("font-weight:bold; font-size:14px; color:#ffffff;")
         h_lay.addWidget(title_lbl)
 
-        h_lay.addSpacing(8)
+        h_lay.addSpacing(4)
         h_lay.addWidget(QLabel("当前偶像:"))
         self.header_idol_combo = QComboBox()
-        _configure_compact_combo(self.header_idol_combo, 18)
-        self.header_idol_combo.setMinimumWidth(275)
+        _configure_compact_combo(self.header_idol_combo, 15)
+        self.header_idol_combo.setMinimumWidth(235)
         self.header_idol_combo.currentIndexChanged.connect(self._on_header_idol_combo)
         h_lay.addWidget(self.header_idol_combo)
 
-        btn_priv = QPushButton("👕 试穿该偶像私服")
+        btn_priv = QPushButton("👕 试穿私服")
+        btn_priv.setToolTip("立即试穿当前选中偶像的原版专属私服")
         btn_priv.clicked.connect(self._tryon_current_idol_casual)
         h_lay.addWidget(btn_priv)
 
@@ -357,7 +403,7 @@ class StarlitMakerWindow(QMainWindow):
         self.status_lbl = QLabel("初始化中...")
         self.status_lbl.setStyleSheet("color:#56ccf2; font-size:12px;")
         h_lay.addWidget(self.mesh_info_lbl)
-        h_lay.addSpacing(12)
+        h_lay.addSpacing(10)
         h_lay.addWidget(self.status_lbl)
         root_lay.addWidget(header)
 
@@ -369,7 +415,7 @@ class StarlitMakerWindow(QMainWindow):
 
         self.nav_rail = QListWidget()
         self.nav_rail.setObjectName("navRail")
-        self.nav_rail.setFixedWidth(138)
+        self.nav_rail.setFixedWidth(122)
         self.nav_rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         nav_items = [
             "🎥 01 镜头",
@@ -388,8 +434,8 @@ class StarlitMakerWindow(QMainWindow):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.stack = QStackedWidget()
-        self.stack.setMinimumWidth(468)
-        self.stack.setMaximumWidth(680)
+        self.stack.setMinimumWidth(390)
+        self.stack.setMaximumWidth(640)
 
         self.stack.addWidget(self._wrap_scroll(self._build_camera_page()))
         self.stack.addWidget(self._wrap_scroll(self._build_body_page()))
@@ -405,41 +451,42 @@ class StarlitMakerWindow(QMainWindow):
         splitter.addWidget(self.viewport)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([490, 870])
+        splitter.setSizes([430, 680])
 
         mid_lay.addWidget(splitter, 1)
         root_lay.addWidget(mid, 1)
 
-        # Bottom Action Toolbar
-        footer = QFrame()
+        # Bottom Action Toolbar (compact so 1280 logical px @ 200% DPI never clips any button; also draggable)
+        footer = _DraggableBarFrame()
         footer.setStyleSheet("background-color:#0e1019; border-top:1px solid #262d42;")
         f_lay = QHBoxLayout(footer)
-        f_lay.setContentsMargins(14, 8, 14, 8)
-        f_lay.setSpacing(8)
+        f_lay.setContentsMargins(12, 7, 12, 7)
+        f_lay.setSpacing(6)
 
-        f_lay.addWidget(QLabel("快捷机位:"))
-        for lbl, mode in [("全身", "full"), ("半身", "upper"), ("脸部特写", "face"), ("低角度", "low"), ("背面", "back")]:
+        f_lay.addWidget(QLabel("机位:"))
+        for lbl, mode in [("全身", "full"), ("半身", "upper"), ("特写", "face"), ("低角", "low"), ("背面", "back")]:
             b = QPushButton(lbl)
             b.clicked.connect(lambda _=False, m=mode: self.viewport.set_view_preset(m))
             f_lay.addWidget(b)
 
-        self.chk_outline = QCheckBox("二次元描边")
+        self.chk_outline = QCheckBox("描边")
         self.chk_outline.setChecked(True)
         self.chk_outline.toggled.connect(self._toggle_outline)
         f_lay.addWidget(self.chk_outline)
 
-        self.chk_grid = QCheckBox("舞台网格")
+        self.chk_grid = QCheckBox("网格")
         self.chk_grid.setChecked(True)
         self.chk_grid.toggled.connect(self._toggle_grid)
         f_lay.addWidget(self.chk_grid)
 
-        btn_load_gltf = QPushButton("📦 加载外部 glTF")
+        btn_load_gltf = QPushButton("📦 外部glTF")
         btn_load_gltf.clicked.connect(self._open_external_gltf)
         f_lay.addWidget(btn_load_gltf)
 
         f_lay.addStretch()
 
-        btn_import_card = QPushButton("📂 读取 PNG 卡片")
+        btn_import_card = QPushButton("📂 读卡")
+        btn_import_card.setToolTip("从 PNG 人物/方案卡片读取参数与角色配置")
         btn_import_card.clicked.connect(self._import_card_dialog)
         f_lay.addWidget(btn_import_card)
 
@@ -448,8 +495,9 @@ class StarlitMakerWindow(QMainWindow):
         btn_save_card.clicked.connect(self._save_png_card)
         f_lay.addWidget(btn_save_card)
 
-        self.btn_build = QPushButton("⚡ 按勾选生成独立 .pak 并部署")
+        self.btn_build = QPushButton("⚡ 生成并部署 .pak")
         self.btn_build.setObjectName("primaryBtn")
+        self.btn_build.setToolTip("按已勾选分类独立编译 zz_01..zz_06 Mod 包并部署到 ~mods")
         self.btn_build.clicked.connect(self._build_and_deploy_paks)
         f_lay.addWidget(self.btn_build)
 
