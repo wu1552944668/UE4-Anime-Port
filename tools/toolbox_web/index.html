@@ -159,22 +159,22 @@
           <input type="text" id="presetName" value="starlit_unified_params" style="width:100%;" />
         </div>
 
-        <h4 style="color:var(--accent-2); margin:16px 0 8px;">摄像头 (S4UPhotoModeConfig / S4UCameraConfig)</h4>
+        <h4 style="color:var(--accent-2); margin:16px 0 8px;">摄像头 (S4UPhotoModeConfig — 已实测真实字段)</h4>
         <div class="slider-row">
-          <label><span>最低俯仰角 MinPitch (低角度)</span><strong id="v_minPitch">-75°</strong></label>
-          <input type="range" id="s_minPitch" min="-89" max="0" step="1" value="-75" />
+          <label><span>最低俯仰角 LimitPitchDown (低角度)</span><strong id="v_minPitch">-100°</strong></label>
+          <input type="range" id="s_minPitch" min="-120" max="0" step="5" value="-100" />
         </div>
         <div class="slider-row">
-          <label><span>最高仰角 MaxPitch</span><strong id="v_maxPitch">75°</strong></label>
-          <input type="range" id="s_maxPitch" min="10" max="89" step="1" value="75" />
+          <label><span>最高仰角 LimitPitchUp</span><strong id="v_maxPitch">100°</strong></label>
+          <input type="range" id="s_maxPitch" min="10" max="120" step="5" value="100" />
         </div>
         <div class="slider-row">
-          <label><span>最低机位高度 MinHeight</span><strong id="v_minHeight">10</strong></label>
-          <input type="range" id="s_minHeight" min="0" max="100" step="5" value="10" />
+          <label><span>最低机位高度 CameraLocationLimitBottom</span><strong id="v_minHeight">-100</strong></label>
+          <input type="range" id="s_minHeight" min="-150" max="100" step="10" value="-100" />
         </div>
         <div class="slider-row">
-          <label><span>最大缩放距离倍率 MaxDistance</span><strong id="v_maxDist">1.5x</strong></label>
-          <input type="range" id="s_maxDist" min="0.5" max="3.0" step="0.1" value="1.5" />
+          <label><span>最大缩放距离 LimitZoomMax</span><strong id="v_maxDist">250</strong></label>
+          <input type="range" id="s_maxDist" min="100" max="500" step="10" value="250" />
         </div>
 
         <h4 style="color:var(--accent-2); margin:16px 0 8px;">胸部物理 (MD_PhysicsCharaBustParam)</h4>
@@ -432,7 +432,7 @@ function buildPresetSpec() {
   document.getElementById('v_minPitch').textContent = minPitch + '°';
   document.getElementById('v_maxPitch').textContent = maxPitch + '°';
   document.getElementById('v_minHeight').textContent = minHeight;
-  document.getElementById('v_maxDist').textContent = maxDist.toFixed(1) + 'x';
+  document.getElementById('v_maxDist').textContent = maxDist;
   document.getElementById('v_stiff').textContent = stiff.toFixed(2) + 'x';
   document.getElementById('v_damp').textContent = damp.toFixed(2) + 'x';
   document.getElementById('v_height').textContent = height.toFixed(2) + 'x';
@@ -445,10 +445,11 @@ function buildPresetSpec() {
       {
         asset: 'StarlitSeason/Content/Config/S4U/S4UPhotoModeConfig.uasset',
         ops: [
-          { op: 'set_property', name: 'MinPitch', value: minPitch, optional: true },
-          { op: 'set_property', name: 'MaxPitch', value: maxPitch, optional: true },
-          { op: 'set_property', name: 'MinHeight', value: minHeight, optional: true },
-          { op: 'scale_property', name: 'MaxDistance', factor: maxDist, optional: true }
+          { op: 'set_property', name: 'LimitPitchDown', value: minPitch },
+          { op: 'set_property', name: 'LimitPitchUp', value: maxPitch },
+          { op: 'set_property', name: 'CameraLocationLimitBottom', value: minHeight },
+          { op: 'set_property', name: 'CameraTargetLimitBottom', value: minHeight },
+          { op: 'set_property', name: 'LimitZoomMax', value: maxDist }
         ]
       },
       {
@@ -482,10 +483,10 @@ async function savePresetSpec() {
 
 function applyQuickPreset(kind) {
   if (kind === 'low_angle') {
-    document.getElementById('s_minPitch').value = -85;
-    document.getElementById('s_maxPitch').value = 85;
-    document.getElementById('s_minHeight').value = 5;
-    document.getElementById('s_maxDist').value = 2.0;
+    document.getElementById('s_minPitch').value = -100;
+    document.getElementById('s_maxPitch').value = 100;
+    document.getElementById('s_minHeight').value = -100;
+    document.getElementById('s_maxDist').value = 300;
     toast('已套用：低角度自由视角预设');
   } else if (kind === 'soft_physics') {
     document.getElementById('s_stiff').value = 0.65;
@@ -498,7 +499,7 @@ function applyQuickPreset(kind) {
     document.getElementById('s_minPitch').value = -45;
     document.getElementById('s_maxPitch').value = 45;
     document.getElementById('s_minHeight').value = 40;
-    document.getElementById('s_maxDist').value = 1.0;
+    document.getElementById('s_maxDist').value = 200;
     document.getElementById('s_stiff').value = 1.00;
     document.getElementById('s_damp').value = 1.00;
     document.getElementById('s_height').value = 1.00;
