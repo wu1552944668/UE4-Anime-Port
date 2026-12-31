@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from .headless_cooker import run_headless_import_and_cook
 from .mod_catalog import organize_mods_by_category, scan_mods_dir
 from .pak_inspector import inspect_path
 from .staging import deploy_mod, pack_staging_dir, validate_staging_dir
@@ -140,6 +141,42 @@ def cmd_toolbox(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_headless_cook(args: argparse.Namespace) -> int:
+    cfg = _load_config(args.config)
+    tools_cfg = cfg.get("tools", {})
+    game_cfg = cfg.get("game", {})
+    work_cfg = cfg.get("workspace", {})
+
+    ue4_cmd = Path(args.ue4_cmd or tools_cfg.get("ue4_editor_cmd_exe", ""))
+    uproj_cfg = args.host_dir or tools_cfg.get("ue4_project_uproject", "")
+    if uproj_cfg and str(uproj_cfg).lower().endswith(".uproject"):
+        host_dir = Path(uproj_cfg).parent
+    elif uproj_cfg:
+        host_dir = Path(uproj_cfg)
+    else:
+        host_dir = Path("local_assets/UE4_CookProject")
+
+    repak_str = args.repak or tools_cfg.get("repak_exe", "")
+    unrealpak_str = args.unrealpak or tools_cfg.get("unrealpak_exe", "")
+    sig_str = args.sig or game_cfg.get("template_sig_path", "")
+    work_dir = Path(work_cfg.get("work_dir", "./runs"))
+
+    job_spec = json.loads(Path(args.job).read_text(encoding="utf-8"))
+    res = run_headless_import_and_cook(
+        job_spec=job_spec,
+        ue4_editor_cmd_exe=ue4_cmd,
+        host_project_dir=host_dir,
+        work_dir=work_dir,
+        out_pak=Path(args.out),
+        repak_exe=Path(repak_str) if repak_str else None,
+        unrealpak_exe=Path(unrealpak_str) if unrealpak_str else None,
+        template_sig=Path(sig_str) if sig_str else None,
+        allow_material=args.allow_material,
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ue4-mod-cli",
@@ -194,6 +231,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_tb.add_argument("--port", type=int, default=8765)
     p_tb.add_argument("--open", action="store_true", help="Open in default browser.")
     p_tb.set_defaults(func=cmd_toolbox)
+
+    p_hc = sub.add_parser("headless-cook", help="Headless UE 4.24 FBX/TGA import -> Cook -> strip -> repak + .sig.")
+    p_hc.add_argument("--job", required=True, help="Import/Cook job specification JSON.")
+    p_hc.add_argument("--out", required=True, help="Output .pak path.")
+    p_hc.add_argument("--host-dir", default="", help="Host UE 4.24 project directory (defaults to local_assets/UE4_CookProject).")
+    p_hc.add_argument("--ue4-cmd", default="", help="Override UE4Editor-Cmd.exe path.")
+    p_hc.add_argument("--repak", default="", help="Override repak.exe path.")
+    p_hc.add_argument("--unrealpak", default="", help="Override UnrealPak.exe path.")
+    p_hc.add_argument("--sig", default="", help="Override template .sig path.")
+    p_hc.add_argument("--config", default="ue4port.config.json", help="Path to ue4port.config.json.")
+    p_hc.add_argument("--allow-material", action="store_true", help="Keep costume Material/ directory.")
+    p_hc.set_defaults(func=cmd_headless_cook)
 
     return parser
 

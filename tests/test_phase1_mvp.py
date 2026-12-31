@@ -9,10 +9,12 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from tools.blender_ue4_helpers.starlit_auto_pipeline import parse_blender_cli_args
 from tools.blender_ue4_helpers.starlit_preflight import (
     MeshContractInput,
     evaluate_starlit_contract,
 )
+from tools.blender_ue4_helpers.starlit_visual_gate import stitch_four_grid_png
 from tools.desktop_app.gltf_loader import resolve_primitive_textures
 from tools.ue4_mod_cli.asset_db import (
     costume_ue4_folder,
@@ -22,6 +24,10 @@ from tools.ue4_mod_cli.asset_db import (
 from tools.ue4_mod_cli.card_codec import (
     embed_card_in_png,
     extract_card_from_png,
+)
+from tools.ue4_mod_cli.headless_cooker import (
+    ensure_starlit_host_project,
+    harvest_cooked_to_staging,
 )
 from tools.ue4_mod_cli.mod_catalog import (
     organize_mods_by_category,
@@ -285,6 +291,68 @@ class TestGltfTextureResolver(unittest.TestCase):
         self.assertTrue(mapped[0][3])  # is_skin
         self.assertEqual(mapped[1][1], Path("T_chr_body_cos021_a_01.png"))
         self.assertTrue(mapped[2][2])  # is_outline
+
+
+class TestHeadlessCookerAndVisualGate(unittest.TestCase):
+    def test_host_uproject_and_harvest_stripping(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            uproj = ensure_starlit_host_project(root / "CookHost")
+            self.assertEqual(uproj.name, "StarlitSeason.uproject")
+            data = json.loads(uproj.read_text(encoding="utf-8"))
+            plugin_names = [p["Name"] for p in data["Plugins"] if p["Enabled"]]
+            self.assertIn("PythonScriptPlugin", plugin_names)
+
+            cooked = root / "CookedContent"
+            for rel in [
+                "Model/Character/Body/Base/chr_body_base/Mesh/S_chr_body_base.uasset",
+                "Model/Character/Body/Cos/chr_body_cos019/Material/MI_cos019_A.uasset",
+                "Model/Character/Body/Cos/chr_body_cos019/Mesh/SK_chr_body_cos019_a_01.uasset",
+                "Model/Character/Body/Cos/chr_body_cos019/Mesh/SK_chr_body_cos019_a_01.uexp",
+                "Model/Character/Body/Cos/chr_body_cos019/Texture/T_chr_body_cos019_a_01.uasset",
+                "Model/Character/Body/Cos/chr_body_cos019/Texture/T_chr_body_cos019_a_01.uexp",
+            ]:
+                p = cooked / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"COOKED")
+
+            stage = root / "stage"
+            harvested = harvest_cooked_to_staging(
+                cooked_content_dir=cooked,
+                staging_dir=stage,
+                include_subpaths=["Model/Character/Body"],
+                allow_material=False,
+            )
+            self.assertEqual(len(harvested), 4)
+            self.assertFalse(any("Base/" in h for h in harvested))
+            self.assertFalse(any("Material/" in h for h in harvested))
+
+    def test_four_grid_stitch_and_cli_args(self) -> None:
+        from PIL import Image
+
+        parsed = parse_blender_cli_args(["blender", "--background", "--", "--job", "my_job.json"])
+        self.assertEqual(parsed["job"], "my_job.json")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tiles = []
+            for i in range(4):
+                tp = root / f"t{i}.png"
+                Image.new("RGBA", (64, 64), (40 * i, 120, 200, 255)).save(tp)
+                tiles.append((f"View {i}", tp))
+            out = stitch_four_grid_png(tiles, root / "board.png", cell_size=120)
+            self.assertTrue(out.exists())
+            with Image.open(out) as im:
+                self.assertEqual(im.size, (240, 240))
+
+    def test_mcp_exposes_13_full_pipeline_tools(self) -> None:
+        mod = _load_mcp_module()
+        srv = mod.UE4StarlitMCPServer(queue_dir=None)
+        resp = srv.handle_request({"jsonrpc": "2.0", "id": 10, "method": "tools/list"})
+        names = {t["name"] for t in resp["result"]["tools"]}
+        self.assertEqual(len(names), 13)
+        for expected in ("ue4_blender_auto_prep", "ue4_blender_visual_gate", "ue4_headless_cook", "ue4_mods_audit"):
+            self.assertIn(expected, names)
 
 
 if __name__ == "__main__":

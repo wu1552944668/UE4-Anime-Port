@@ -1,33 +1,32 @@
 ---
 name: ue4-starlit-port
-description: AI-assisted modding, camera/physics/DataTable patching, and costume/character porting (U0-U5) for THE IDOLM@STER STARLIT SEASON (UE 4.24) and compatible UE4 anime titles.
+description: Contract-gated AI-assisted modding, 6-category parameter studio, Blender U0-U3 automated preparation & 4-grid clipping visual gates, headless UE 4.24 Cook packaging (U4-U5), and RE-UE4SS live runtime MCP QA for THE IDOLM@STER STARLIT SEASON (UE 4.24).
 ---
 
-# UE4 Starlit Season Porting & Modding Skill
+# UE4 Starlit Season Porting & Modding Skill (`U0–U5`)
 
-Use this skill when inspecting, patching, porting, or packaging mods for **THE IDOLM@STER STARLIT SEASON** (UE 4.24) inside `UE4-Anime-Port`.
+Use this skill whenever inspecting, modifying, porting 3D costumes/characters, or running runtime QA on **THE IDOLM@STER STARLIT SEASON (UE 4.24)** inside `UE4-Anime-Port`.
 
-## 1. Choose the Right Lane
+## 1. Architecture & Lane Selection
 
-- **Lane A (Camera / Physics / DataTable — No UE4 Editor needed)**
-  - Targets: `S4UCameraConfig`, `S4UPhotoModeConfig`, `MD_PhysicsCharaBustParam`, `GPA_chr_body_cos*`, `CharacterModelDataTable`, `CharacterPartsHeightTable`, `CharacterCostume_chr0xxx_DataTable`.
-  - Workflow:
-    1. Inspect existing mod or game `.pak`: `python -m tools.ue4_mod_cli inspect <path>`
-    2. Export `.uasset` to JSON via `UAssetGUI tojson ... VER_UE4_24`.
-    3. Apply declarative patch spec via `python -m tools.ue4_mod_cli json-patch <in.json> --spec <patch.json> --out <out.json>`.
-    4. Re-import via `UAssetGUI fromjson`, validate staging (`stage-check`), and pack (`pack`) with `.sig`.
-- **Lane B (Costume / Character Model Porting — `U0–U5`)**
-  - Follow `docs/costume-u0-u5/README.md`.
-  - Mandatory Blender pre-export gate (`U3`): run `tools/blender_ue4_helpers/starlit_preflight.py` inside Blender and verify:
-    - Armature named `Armature`
-    - Unified UV map named `DiffuseUV`
-    - `glamor` shape key present
-    - Vertex color layer present (Alpha `0.35–0.55` for outline width)
-    - `_outline` material slot assigned to duplicated outline mesh
-  - Mandatory pre-pack gate (`U5`): run `python -m tools.ue4_mod_cli stage-check <staging_dir>` to confirm `Model/Character/Body/Base/` and `Model/Character/Body/Cos/<cos>/Material/` are excluded before packing.
+1. **Lane A — 6-Category Parameter & Asset Packs (No UE4 Editor required)**
+   - Categories: `01_Camera`, `02_Body_Skin`, `03_Physics`, `04_Costumes`, `05_Hair_Face`, `06_System_UI`.
+   - CLI / MCP:
+     - Audit & conflict check: `python -m tools.ue4_mod_cli mods-audit --config ue4port.config.json` (or MCP `ue4_mods_audit`)
+     - Build per-category `.pak + .sig`: MCP `ue4_build_category_paks` or Native Qt6 Desktop Studio (`python -m tools.desktop_app`)
+2. **Lane B — 3D Costume & Character Porting (`U0–U5` Contract-Gated Pipeline)**
+   - Never skip visual or structural gates. Read the stage manuals in `references/`:
+     - [references/U0_U3_Blender_Prep_And_Visual_Gate.md](references/U0_U3_Blender_Prep_And_Visual_Gate.md)
+     - [references/U4_U5_Headless_Cook_And_Repak.md](references/U4_U5_Headless_Cook_And_Repak.md)
+3. **Lane C — Live Runtime Inspection & Screenshot QA (`RE-UE4SS` Bridge)**
+   - Read [references/Runtime_UE4SS_MCP_QA.md](references/Runtime_UE4SS_MCP_QA.md) to verify live in-game framing, camera bounds, and idol mesh swaps via MCP (`ue4_runtime_status`, `ue4_camera_get/set`, `ue4_list_idols`, `ue4_capture_screenshot`).
 
-## 2. Hard Safety & Hygiene Rules
+## 2. Mandatory Gate Checklist (`U0 -> U5`)
 
-- Never commit `.pak`, `.sig`, `.uasset`, `.uexp`, `.rar`, `.zip`, `.blend`, `.fbx`, or game directories to git.
-- Run `python scripts/audit_open_source_hygiene.py` before any commit or push.
-- Always pair every output `<mod>.pak` with a matching `<mod>.sig` when deploying to `StarlitSeason/Content/Paks/~mods/`.
+| Gate | Tool / Command | Pass Criteria |
+| --- | --- | --- |
+| **U0 Slot Check** | `tools/ue4_mod_cli/data/starlit_catalog.json` | Target slot verified (avoid dual-mesh `cos008A`/`cos008B` unless splitting inner/outer meshes) |
+| **U1–U2 Visual Gate** | MCP `ue4_blender_visual_gate` (`starlit_visual_gate.py`) | Inspect 4-grid PNG (`Cyan = Body Skin`, `Pink = Costume`): zero cyan skin poke-through on chest, armpits, hips, or back |
+| **U3 Blender Gate** | MCP `ue4_blender_auto_prep` (`starlit_auto_pipeline.py`) | `preflight_gate.ok == true`: Armature=`Armature`, UV=`DiffuseUV`, morph=`glamor`, vertex color `Col`, `_outline` material slot |
+| **U4 Headless Cook** | `python -m tools.ue4_mod_cli headless-cook` (or MCP `ue4_headless_cook`) | `UE4Editor-Cmd.exe` exits 0; `_nml` imported as `TC_NORMALMAP` (`sRGB=False`) |
+| **U5 Stage & Hygiene** | `python -m tools.ue4_mod_cli stage-check` + `scripts/audit_open_source_hygiene.py` | Zero `Model/Character/Body/Base/` or unintended `Material/` files in `.pak`; companion `.sig` paired; zero binary assets in Git |
