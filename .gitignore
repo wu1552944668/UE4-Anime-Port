@@ -1,0 +1,100 @@
+# ==============================================================================
+# UE4-Anime-Port .gitignore
+# Strict open-source hygiene: NEVER commit game files, archives, .pak/.sig,
+# UE4 cooked/raw assets, private models, or local environment configs.
+# ==============================================================================
+
+# Local game & mod archives (NEVER track)
+THE IDOLM@STER STARLIT SEASON/
+game/
+games/
+local_assets/
+workspace_work/
+runs/
+output/
+staging/
+dist/
+build/
+
+# Local config with machine-specific paths
+ue4port.config.json
+.env
+.env.*
+
+# Large archive formats
+*.rar
+*.zip
+*.7z
+*.tar
+*.gz
+*.iso
+
+# Unreal Engine 4/5 & Starlit Season game assets
+*.pak
+*.sig
+*.ucas
+*.utoc
+*.uasset
+*.uexp
+*.ubulk
+*.umap
+*.upk
+*.uproject.user
+Saved/
+Intermediate/
+DerivedDataCache/
+Binaries/
+
+# 3D models, textures & DCC working files
+*.blend
+*.blend1
+*.blend2
+*.fbx
+*.obj
+*.mtl
+*.gltf
+*.glb
+*.psk
+*.psa
+*.pmx
+*.pmd
+*.vrm
+*.tga
+*.dds
+*.psd
+*.png
+*.jpg
+*.jpeg
+*.webp
+!docs/assets/**/*.png
+!docs/assets/**/*.jpg
+
+# Audio & Office docs from game packs
+*.hca
+*.awb
+*.acb
+*.wav
+*.ogg
+*.docx
+*.xlsx
+
+# Binaries & third-party tools
+*.exe
+*.dll
+*.so
+*.dylib
+*.pdb
+
+# Python / Node / IDE caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,20 @@
+{
+  "name": "starlit_bust_physics_template",
+  "target_asset": "StarlitSeason/Content/MD/Physics/MD_PhysicsCharaBustParam.uasset",
+  "ue_version": "VER_UE4_24",
+  "description": "Example declarative patch spec for scaling bust physics parameters in MD_PhysicsCharaBustParam. Adjust property names to match your UAssetGUI-exported JSON.",
+  "ops": [
+    {
+      "op": "scale_property",
+      "name": "SpringStiffness",
+      "factor": 0.85,
+      "optional": true
+    },
+    {
+      "op": "scale_property",
+      "name": "DampingRatio",
+      "factor": 0.8,
+      "optional": true
+    }
+  ]
+}

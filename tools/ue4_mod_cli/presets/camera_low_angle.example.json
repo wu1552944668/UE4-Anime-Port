@@ -1,0 +1,32 @@
+{
+  "name": "starlit_camera_low_angle_template",
+  "target_asset": "StarlitSeason/Content/Config/S4U/S4UPhotoModeConfig.uasset",
+  "ue_version": "VER_UE4_24",
+  "description": "Example declarative patch spec for relaxing Starlit Season Photo Mode camera pitch/height/zoom limits. Adjust property names to match your UAssetGUI-exported JSON.",
+  "ops": [
+    {
+      "op": "set_property",
+      "name": "MinPitch",
+      "value": -75.0,
+      "optional": true
+    },
+    {
+      "op": "set_property",
+      "name": "MaxPitch",
+      "value": 75.0,
+      "optional": true
+    },
+    {
+      "op": "set_property",
+      "name": "MinHeight",
+      "value": 10.0,
+      "optional": true
+    },
+    {
+      "op": "scale_property",
+      "name": "MaxDistance",
+      "factor": 1.5,
+      "optional": true
+    }
+  ]
+}

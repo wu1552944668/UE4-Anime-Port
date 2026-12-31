@@ -1,0 +1,29 @@
+{
+  "schema_version": "0.1.0",
+  "game": {
+    "id": "starlit-season",
+    "name": "THE IDOLM@STER STARLIT SEASON",
+    "ue_version": "4.24",
+    "game_root": "D:/game/THE IDOLM@STER STARLIT SEASON",
+    "paks_dir": "D:/game/THE IDOLM@STER STARLIT SEASON/StarlitSeason/Content/Paks",
+    "mods_dir": "D:/game/THE IDOLM@STER STARLIT SEASON/StarlitSeason/Content/Paks/~mods",
+    "template_sig_path": ""
+  },
+  "tools": {
+    "blender_exe": "C:/Program Files/Blender Foundation/Blender 3.6/blender.exe",
+    "ue4_editor_cmd_exe": "D:/UE_4.24/Engine/Binaries/Win64/UE4Editor-Cmd.exe",
+    "ue4_project_uproject": "D:/UE4-Starlit-CookProject/StarlitSeason.uproject",
+    "repak_exe": "D:/tools/repak/repak.exe",
+    "unrealpak_exe": "D:/UE_4.24/Engine/Binaries/Win64/UnrealPak.exe",
+    "uassetgui_cli_exe": "D:/tools/UAssetGUI/UAssetGUI.exe",
+    "umodel_exe": "D:/tools/umodel/umodel.exe",
+    "ue4ss_dir": "D:/game/THE IDOLM@STER STARLIT SEASON/StarlitSeason/Binaries/Win64/ue4ss"
+  },
+  "mcp": {
+    "queue_dir": "D:/game/THE IDOLM@STER STARLIT SEASON/StarlitSeason/Binaries/Win64/ue4ss/Mods/UE4AnimePortBridge/queue",
+    "request_timeout_sec": 30
+  },
+  "workspace": {
+    "work_dir": "./runs"
+  }
+}

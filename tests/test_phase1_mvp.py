@@ -1,0 +1,190 @@
+"""Unit tests for UE4-Anime-Port Phase 1 CLI, Blender preflight, and MCP server."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from tools.blender_ue4_helpers.starlit_preflight import (
+    MeshContractInput,
+    evaluate_starlit_contract,
+)
+from tools.ue4_mod_cli.pak_inspector import inspect_path
+from tools.ue4_mod_cli.staging import deploy_mod, validate_staging_dir
+from tools.ue4_mod_cli.uasset_patcher import apply_patch_ops
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_mcp_module():
+    mod_path = REPO_ROOT / "mcp" / "ue4-starlit-mcp" / "ue4_starlit_mcp.py"
+    spec = importlib.util.spec_from_file_location("ue4_starlit_mcp", mod_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestPakInspector(unittest.TestCase):
+    def test_inspect_zip_with_camera_pak_and_sig(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            zp = Path(td) / "camera_test.zip"
+            fake_pak = b"\x00\x01Config/S4U/S4UCameraConfig.uasset\x00Config/S4U/S4UPhotoModeConfig.uexp\x00"
+            with zipfile.ZipFile(zp, "w") as zf:
+                zf.writestr("mod/camera_test.pak", fake_pak)
+                zf.writestr("mod/camera_test.sig", b"SIG")
+
+            reports = inspect_path(zp)
+            self.assertEqual(len(reports), 1)
+            r = reports[0]
+            self.assertTrue(r.has_sig)
+            self.assertIn("camera", r.categories)
+            self.assertIn("Config/S4U/S4UCameraConfig.uasset", r.assets)
+
+
+class TestStagingValidation(unittest.TestCase):
+    def test_rejects_base_and_material_folders(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base_mesh = root / "StarlitSeason" / "Content" / "Model" / "Character" / "Body" / "Base" / "S_chr_body_base.uasset"
+            mat_file = root / "StarlitSeason" / "Content" / "Model" / "Character" / "Body" / "Cos" / "chr_body_cos019" / "Material" / "MI_test.uasset"
+            base_mesh.parent.mkdir(parents=True)
+            mat_file.parent.mkdir(parents=True)
+            base_mesh.write_bytes(b"a")
+            base_mesh.with_suffix(".uexp").write_bytes(b"b")
+            mat_file.write_bytes(b"c")
+            mat_file.with_suffix(".uexp").write_bytes(b"d")
+
+            res = validate_staging_dir(root)
+            self.assertFalse(res.ok)
+            self.assertTrue(any("Base skeleton" in e for e in res.errors))
+            self.assertTrue(any("Costume Material" in e for e in res.errors))
+
+    def test_passes_clean_camera_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cam = root / "StarlitSeason" / "Content" / "Config" / "S4U" / "S4UCameraConfig.uasset"
+            cam.parent.mkdir(parents=True)
+            cam.write_bytes(b"a")
+            cam.with_suffix(".uexp").write_bytes(b"b")
+
+            res = validate_staging_dir(root)
+            self.assertTrue(res.ok, res.errors)
+            self.assertEqual(res.asset_count, 2)
+
+
+class TestUAssetJsonPatcher(unittest.TestCase):
+    def test_set_and_scale_properties(self) -> None:
+        doc = {
+            "Exports": [
+                {
+                    "Data": [
+                        {"Name": "MinPitchAngle", "Value": -15.0},
+                        {"Name": "MaxZoomDistance", "Value": 300.0},
+                    ]
+                }
+            ]
+        }
+        ops = [
+            {"op": "set_property", "name": "MinPitchAngle", "value": -65.0},
+            {"op": "scale_property", "name": "MaxZoomDistance", "factor": 1.5},
+        ]
+        patched, log = apply_patch_ops(doc, ops)
+        self.assertEqual(patched["Exports"][0]["Data"][0]["Value"], -65.0)
+        self.assertEqual(patched["Exports"][0]["Data"][1]["Value"], 450.0)
+        self.assertEqual(len(log), 2)
+
+
+class TestBlenderPreflight(unittest.TestCase):
+    def test_preflight_pass_and_fail(self) -> None:
+        good_mesh = MeshContractInput(
+            name="CostumeMesh",
+            uv_layers=["DiffuseUV"],
+            shape_keys=["Basis", "glamor"],
+            color_attributes=["Col"],
+            material_slots=["MI_cos019_A", "MI_cos019_A_outline"],
+            parent_armature="Armature",
+        )
+        ok_res = evaluate_starlit_contract(["Armature"], [good_mesh])
+        self.assertTrue(ok_res.ok, ok_res.errors)
+
+        bad_mesh = MeshContractInput(
+            name="BrokenMesh",
+            uv_layers=["UVMap"],
+            shape_keys=["Basis"],
+            color_attributes=[],
+            material_slots=["MI_cos019_A"],
+            parent_armature="Rig_001",
+        )
+        bad_res = evaluate_starlit_contract(["Rig_001"], [bad_mesh])
+        self.assertFalse(bad_res.ok)
+        self.assertGreaterEqual(len(bad_res.errors), 3)
+
+
+class TestMCPProtocol(unittest.TestCase):
+    def test_initialize_list_and_status(self) -> None:
+        mod = _load_mcp_module()
+        srv = mod.UE4StarlitMCPServer(queue_dir=None)
+
+        init_resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertEqual(init_resp["result"]["serverInfo"]["name"], "ue4-starlit-mcp")
+
+        list_resp = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        tool_names = [t["name"] for t in list_resp["result"]["tools"]]
+        self.assertIn("ue4_inspect_pak", tool_names)
+        self.assertIn("ue4_camera_set", tool_names)
+
+        status_resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "ue4_runtime_status", "arguments": {}},
+            }
+        )
+        payload = json.loads(status_resp["result"]["content"][0]["text"])
+        self.assertFalse(payload["connected"])
+
+    def test_file_queue_heartbeat_and_list_idols(self) -> None:
+        mod = _load_mcp_module()
+        with tempfile.TemporaryDirectory() as td:
+            qdir = Path(td)
+            (qdir / "heartbeat.json").write_text(
+                json.dumps({"mod": "UE4AnimePortBridge", "version": "0.1.0"}),
+                encoding="utf-8",
+            )
+            srv = mod.UE4StarlitMCPServer(queue_dir=qdir, timeout_sec=0.3)
+            st = srv.handle_tool_call("ue4_runtime_status", {})
+            self.assertTrue(st["connected"])
+            self.assertEqual(st["heartbeat"]["mod"], "UE4AnimePortBridge")
+
+            res = srv.handle_tool_call("ue4_list_idols", {})
+            self.assertEqual(res["status"], "timeout")
+            req_files = list((qdir / "requests").glob("*.json"))
+            self.assertEqual(len(req_files), 1)
+            envelope = json.loads(req_files[0].read_text(encoding="utf-8"))
+            self.assertEqual(envelope["action"], "ue4_list_idols")
+            self.assertEqual(len(envelope["payload_sha256"]), 64)
+
+
+class TestDeployMod(unittest.TestCase):
+    def test_deploy_zip_into_mods_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            zp = td_p / "cam.zip"
+            with zipfile.ZipFile(zp, "w") as zf:
+                zf.writestr("sub/LowAngle.pak", b"PAKDATA")
+                zf.writestr("sub/LowAngle.sig", b"SIGDATA")
+            mods_dir = td_p / "~mods"
+            deployed = deploy_mod(zp, mods_dir)
+            self.assertEqual(len(deployed), 2)
+            self.assertTrue((mods_dir / "LowAngle.pak").exists())
+            self.assertTrue((mods_dir / "LowAngle.sig").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
