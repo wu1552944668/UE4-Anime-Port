@@ -103,16 +103,25 @@ def _unpack_single_pak_to_workspace(
         root = _find_content_root(tmp_out)
         all_files = [p for p in root.rglob("*") if p.is_file()]
 
-        by_slot: dict[str, list[tuple[Path, str]]] = defaultdict(list)
+        by_slot_raw: dict[str, list[tuple[Path, str]]] = defaultdict(list)
         other_files: list[tuple[Path, str]] = []
         for f in all_files:
             rel = _rel_ue4_path(f, root)
             m = BODY_SLOT_RE.search(rel)
             if m:
                 slot_folder = m.group(2)  # e.g. chr_body_c00000 or chr_body_cos004
-                by_slot[slot_folder].append((f, rel))
+                by_slot_raw[slot_folder].append((f, rel))
             else:
                 other_files.append((f, rel))
+
+        # Only slots that contain an actual SK_*.uasset mesh become standalone costume entries;
+        # texture-only companion folders (e.g. shared cos004 skin shadow or ModText) stay attached as companion files!
+        by_slot: dict[str, list[tuple[Path, str]]] = {}
+        for slot_folder, flist in by_slot_raw.items():
+            if any(SK_UASSET_RE.search(rel) for _, rel in flist):
+                by_slot[slot_folder] = flist
+            else:
+                other_files.extend(flist)
 
         is_multi_pack = len(by_slot) > 3
         # For large multi-packs (e.g. 300 in 1 pack), DataTables/Acce/Widgets go to shared_tables.
