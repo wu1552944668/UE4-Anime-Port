@@ -67,6 +67,7 @@ from tools.ue4_mod_cli.part_library import (
     classify_primitive_layer,
     extract_submesh_gltf_part,
     load_part_library_index,
+    split_gltf_into_anatomical_parts,
 )
 from tools.ue4_mod_cli.vroid_layer_baker import (
     EYE_COLOR_PRESETS,
@@ -990,7 +991,7 @@ class StarlitMakerWindow(QMainWindow):
             ("👁️ 显隐", self._toggle_selected_zone_hidden),
             ("🎨 染色", self._tint_selected_zone),
             ("💧 半透", self._cycle_selected_zone_alpha),
-            ("✂️ 拆出部件", self._extract_selected_zone_part),
+            ("✂️ 智能全拆", self._auto_split_current_costume_parts),
             ("↺ 重置", self._reset_all_zone_overrides),
         ]:
             b = QPushButton(txt)
@@ -1843,6 +1844,22 @@ class StarlitMakerWindow(QMainWindow):
         self._refresh_zone_list()
         self.viewport.update()
 
+    def _auto_split_current_costume_parts(self) -> None:
+        mdl = self._current_body_model
+        if not mdl or not mdl.gltf_path.exists():
+            QMessageBox.information(self, "提示", "请先穿上一套服装，再点击智能拆件。")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            created = split_gltf_into_anatomical_parts(mdl.gltf_path, self.part_library_dir, self._current_costume_label or mdl.name)
+            self._populate_part_library_combos()
+            names = "\n".join(f"• {c['display_name']} ({c['category']})" for c in created)
+            QMessageBox.information(self, "智能拆件完成", f"已按 3D 几何部位自动拆出 {len(created)} 件独立服装部件：\n\n{names}")
+        except Exception as exc:
+            QMessageBox.warning(self, "拆件失败", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def _extract_selected_zone_part(self) -> None:
         mname = self._selected_zone_name()
         mdl = self._current_body_model
@@ -1902,6 +1919,18 @@ class StarlitMakerWindow(QMainWindow):
             self._preview_layered_wardrobe()
 
     def _preview_layered_wardrobe(self) -> None:
+        # Always auto-ensure Base Body is worn underneath layered parts so the idol never becomes a floating head!
+        base_cb = self.layer_combos.get("base_body")
+        other_selected = [
+            cb.currentData()
+            for k, cb in self.layer_combos.items()
+            if k != "base_body" and isinstance(cb.currentData(), dict)
+        ]
+        if other_selected and base_cb and not isinstance(base_cb.currentData(), dict) and base_cb.count() > 1:
+            self._syncing_layers_ui = True
+            base_cb.setCurrentIndex(1)
+            self._syncing_layers_ui = False
+
         selected_parts = [cb.currentData() for cb in self.layer_combos.values() if isinstance(cb.currentData(), dict)]
         if not selected_parts:
             QMessageBox.information(self, "提示", "请先在上方 7 个叠穿层中至少选择一个部件。")

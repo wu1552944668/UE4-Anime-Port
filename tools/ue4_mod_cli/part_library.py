@@ -11,10 +11,12 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections import defaultdict, deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 PART_CATEGORIES: list[tuple[str, str]] = [
@@ -222,6 +224,212 @@ def extract_submesh_gltf_part(
     idx["parts"].append(entry)
     save_part_library_index(lib_dir, idx)
     return entry
+
+
+def _read_gltf_accessor(doc: dict[str, Any], buffers: list[bytes], acc_idx: int) -> np.ndarray:
+    acc = doc["accessors"][acc_idx]
+    bv = doc["bufferViews"][acc["bufferView"]]
+    buf = buffers[bv["buffer"]]
+    offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    ctype = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}[acc["componentType"]]
+    ncomp = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[acc["type"]]
+    count = acc["count"]
+    stride = bv.get("byteStride")
+    item_sz = np.dtype(ctype).itemsize * ncomp
+    if not stride or stride == item_sz:
+        arr = np.frombuffer(buf, dtype=ctype, count=count * ncomp, offset=offset)
+        return arr.reshape((count, ncomp)) if ncomp > 1 else arr
+    out = np.empty((count, ncomp), dtype=ctype)
+    for i in range(count):
+        out[i] = np.frombuffer(buf, dtype=ctype, count=ncomp, offset=offset + i * stride)
+    return out if ncomp > 1 else out.reshape(-1)
+
+
+def _classify_island_3d(pts: np.ndarray) -> str:
+    """Classify a 3D mesh island (Y-up in meters, ~1.58m idol) into tops/bottoms/socks_shoes/accessories."""
+    ymin = float(pts[:, 1].min())
+    ymax = float(pts[:, 1].max())
+    ymid = float(pts[:, 1].mean())
+    xabs = float(np.abs(pts[:, 0]).mean())
+    # Boots / shoes / socks: below knee (y < 0.52m)
+    if ymax < 0.56:
+        return "socks_shoes"
+    # Gloves / cuffs / arm accessories: far out on hands/forearms (|x| > 0.24m)
+    if xabs > 0.24 and ymin > 0.72:
+        return "accessories"
+    # Choker / collar / neck ribbon: tiny strip at neck (y > 1.24m, span < 0.14m)
+    if ymin > 1.24 and (ymax - ymin) < 0.14:
+        return "accessories"
+    # Skirt / pants / shorts: waist to thigh/knee
+    if ymid < 0.90 and ymax < 1.08:
+        return "bottoms"
+    # Tops / bodice / blouse / dress upper
+    return "tops"
+
+
+def split_gltf_into_anatomical_parts(
+    source_gltf: Path,
+    lib_dir: Path,
+    source_label: str,
+    skip_categories: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Split a costume glTF by 3D connected mesh islands into clean anatomical clothing layers
+    (tops, bottoms, socks_shoes, accessories), writing exact sliced triangle index buffers."""
+    doc = json.loads(source_gltf.read_text(encoding="utf-8"))
+    src_dir = source_gltf.parent
+    raw_buffers: list[bytes] = []
+    for b in doc.get("buffers", []):
+        uri = b.get("uri", "")
+        raw_buffers.append((src_dir / uri).read_bytes() if uri and not uri.startswith("data:") else b"")
+
+    mats = doc.get("materials", [])
+    # Map category -> list of (mesh_idx, prim_idx, tri_indices_uint32)
+    cat_prims: dict[str, list[tuple[int, int, np.ndarray]]] = defaultdict(list)
+
+    for mi, mesh in enumerate(doc.get("meshes", [])):
+        for pi, prim in enumerate(mesh.get("primitives", [])):
+            midx = prim.get("material", 0)
+            mname = str(mats[midx].get("name", "")) if midx < len(mats) else ""
+            mlow = mname.lower()
+            if "outline" in mlow or "skin" in mlow:
+                continue
+            pos_acc = prim.get("attributes", {}).get("POSITION")
+            idx_acc = prim.get("indices")
+            if pos_acc is None or idx_acc is None:
+                continue
+            pos = _read_gltf_accessor(doc, raw_buffers, pos_acc).astype(np.float32)
+            # Detect centimeter vs meter scale
+            scale = 0.01 if float(pos[:, 1].max()) > 5.0 else 1.0
+            pos_m = pos * scale
+            tris = _read_gltf_accessor(doc, raw_buffers, idx_acc).astype(np.uint32).reshape(-1, 3)
+            if len(tris) == 0:
+                continue
+
+            # Connected components over vertices via adjacency list
+            adj: dict[int, list[int]] = defaultdict(list)
+            for ti, (a, b, c) in enumerate(tris):
+                adj[int(a)].append(ti)
+                adj[int(b)].append(ti)
+                adj[int(c)].append(ti)
+
+            visited = np.zeros(len(tris), dtype=bool)
+            by_cat_tris: dict[str, list[np.ndarray]] = defaultdict(list)
+            for start_t in range(len(tris)):
+                if visited[start_t]:
+                    continue
+                q = deque([start_t])
+                visited[start_t] = True
+                comp_tris: list[int] = []
+                comp_verts: set[int] = set()
+                while q:
+                    t = q.popleft()
+                    comp_tris.append(t)
+                    for v in tris[t]:
+                        vi = int(v)
+                        if vi not in comp_verts:
+                            comp_verts.add(vi)
+                            for nt in adj[vi]:
+                                if not visited[nt]:
+                                    visited[nt] = True
+                                    q.append(nt)
+                pts = pos_m[list(comp_verts)]
+                cat = _classify_island_3d(pts)
+                by_cat_tris[cat].append(tris[comp_tris])
+
+            for cat, t_arrays in by_cat_tris.items():
+                if skip_categories and cat in skip_categories:
+                    continue
+                merged_t = np.vstack(t_arrays).reshape(-1).astype(np.uint32)
+                if len(merged_t) >= 30:  # Ignore tiny stray 2-triangle specks
+                    cat_prims[cat].append((mi, pi, merged_t))
+
+    cat_zh = {"tops": "上衣", "bottoms": "下装", "socks_shoes": "靴鞋", "accessories": "手套/饰品"}
+    created: list[dict[str, Any]] = []
+    tex_root = src_dir.parent if src_dir.name.lower() == "mesh" else src_dir
+    slot_root = src_dir
+    while slot_root.parent != slot_root and not (slot_root / "matmaps").exists():
+        slot_root = slot_root.parent
+    mm_src = slot_root / "matmaps" / f"{source_gltf.stem}.matmap.json"
+
+    for cat, items in cat_prims.items():
+        part_doc = json.loads(json.dumps(doc))
+        disp = f"{source_label} · {cat_zh.get(cat, cat)}"
+        part_id = f"{cat}_{_slug(source_label)}_{datetime.now().strftime('%H%M%S')}"
+        part_dir = lib_dir / cat / part_id
+        part_dir.mkdir(parents=True, exist_ok=True)
+
+        # Copy original buffers + append a new buffer for our sliced uint32 index arrays
+        for bi, b in enumerate(part_doc.get("buffers", [])):
+            uri = b.get("uri", "")
+            if uri and not uri.startswith("data:"):
+                src_bin = (src_dir / uri).resolve()
+                if src_bin.exists():
+                    dst_bin = part_dir / Path(uri).name
+                    shutil.copy2(src_bin, dst_bin)
+                    b["uri"] = dst_bin.name
+
+        idx_blob = bytearray()
+        new_buf_idx = len(part_doc["buffers"])
+        new_meshes_prims: dict[int, list[dict[str, Any]]] = defaultdict(list)
+
+        for mi, pi, flat_idx in items:
+            orig_prim = doc["meshes"][mi]["primitives"][pi]
+            prim_copy = json.loads(json.dumps(orig_prim))
+            byte_off = len(idx_blob)
+            raw_bytes = flat_idx.tobytes()
+            idx_blob.extend(raw_bytes)
+            bv_idx = len(part_doc["bufferViews"])
+            part_doc["bufferViews"].append(
+                {"buffer": new_buf_idx, "byteOffset": byte_off, "byteLength": len(raw_bytes), "target": 34963}
+            )
+            acc_idx = len(part_doc["accessors"])
+            part_doc["accessors"].append(
+                {
+                    "bufferView": bv_idx,
+                    "componentType": 5125,
+                    "count": int(len(flat_idx)),
+                    "type": "SCALAR",
+                    "min": [int(flat_idx.min())],
+                    "max": [int(flat_idx.max())],
+                }
+            )
+            prim_copy["indices"] = acc_idx
+            new_meshes_prims[mi].append(prim_copy)
+
+        idx_bin_name = f"{part_id}_idx.bin"
+        (part_dir / idx_bin_name).write_bytes(bytes(idx_blob))
+        part_doc["buffers"].append({"uri": idx_bin_name, "byteLength": len(idx_blob)})
+
+        for mi, mesh in enumerate(part_doc.get("meshes", [])):
+            mesh["primitives"] = new_meshes_prims.get(mi, [])
+
+        tex_out = part_dir / "textures"
+        tex_out.mkdir(exist_ok=True)
+        for png in tex_root.rglob("*.png"):
+            dst_p = tex_out / png.name
+            if not dst_p.exists():
+                shutil.copy2(png, dst_p)
+        if mm_src.exists():
+            mm_dst = part_dir / "matmaps"
+            mm_dst.mkdir(exist_ok=True)
+            shutil.copy2(mm_src, mm_dst / f"{part_id}.matmap.json")
+
+        out_gltf = part_dir / f"{part_id}.gltf"
+        out_gltf.write_text(json.dumps(part_doc, ensure_ascii=False), encoding="utf-8")
+        entry = {
+            "part_id": part_id,
+            "category": cat,
+            "display_name": disp,
+            "gltf_path": str(out_gltf),
+            "materials": [cat],
+            "source_label": source_label,
+            "prim_count": len(items),
+        }
+        idx = load_part_library_index(lib_dir)
+        idx["parts"].append(entry)
+        save_part_library_index(lib_dir, idx)
+        created.append(entry)
+    return created
 
 
 def delete_part_from_library(lib_dir: Path, part_id: str) -> bool:
