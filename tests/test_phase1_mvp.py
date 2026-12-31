@@ -336,6 +336,31 @@ class TestGltfTextureResolver(unittest.TestCase):
         self.assertEqual(recovered[5], "MI_chr_body_cos021_a_nail")
         self.assertEqual(recovered[8], "MI_chr_body_cos021_skin_outline")
 
+    def test_mod_rename_delete_and_import(self) -> None:
+        from tools.ue4_mod_cli.mod_catalog import delete_mod, import_mod_pak, rename_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mods_dir = root / "~mods"
+            trash_dir = root / "trash"
+            ext_pak = root / "NewDress.pak"
+            ext_pak.write_bytes(b"FAKEPAK_SK_chr_body_cos019_a_01")
+            tpl_sig = root / "template.sig"
+            tpl_sig.write_bytes(b"FAKESIG")
+
+            imp = import_mod_pak(ext_pak, mods_dir, category="04_Costumes", template_sig=tpl_sig)
+            self.assertEqual(imp["imported"], ["04_Costumes/NewDress.pak"])
+            self.assertTrue((mods_dir / "04_Costumes" / "NewDress.sig").exists())
+
+            ren = rename_mod(mods_dir, "04_Costumes/NewDress.pak", "MyFavoriteDress")
+            self.assertEqual(ren["new_rel_path"], "04_Costumes/MyFavoriteDress.pak")
+            self.assertTrue((mods_dir / "04_Costumes" / "MyFavoriteDress.sig").exists())
+
+            rem = delete_mod(mods_dir, "04_Costumes/MyFavoriteDress.pak", trash_dir=trash_dir)
+            self.assertEqual(rem["removed_count"], 2)
+            self.assertFalse((mods_dir / "04_Costumes" / "MyFavoriteDress.pak").exists())
+            self.assertTrue((trash_dir / "MyFavoriteDress.pak").exists())
+
 
 class TestHeadlessCookerAndVisualGate(unittest.TestCase):
     def test_host_uproject_and_harvest_stripping(self) -> None:

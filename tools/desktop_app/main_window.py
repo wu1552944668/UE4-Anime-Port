@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QBuffer, QIODevice, QSize, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QSize, Qt
 from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -17,11 +18,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -42,11 +45,23 @@ from tools.ue4_mod_cli.card_codec import (
     extract_card_from_png,
     list_saved_cards,
 )
-from tools.ue4_mod_cli.mod_catalog import scan_mods_dir, toggle_mod
+from tools.ue4_mod_cli.mod_catalog import (
+    delete_mod,
+    import_mod_pak,
+    rename_mod,
+    scan_mods_dir,
+    toggle_mod,
+)
 from tools.ue4_mod_cli.param_builder import build_maker_param_pak
 
 from .gl_viewport import StarlitGLViewport
-from .gltf_loader import LoadedModel, PakPreviewExtractor, load_gltf_model, merge_loaded_models
+from .gltf_loader import (
+    LoadedModel,
+    PakPreviewExtractor,
+    apply_pose_to_model,
+    load_gltf_model,
+    merge_loaded_models,
+)
 
 DARK_QSS = """
 QMainWindow, QWidget {
@@ -291,9 +306,13 @@ class StarlitMakerWindow(QMainWindow):
         self._current_face_model: LoadedModel | None = None
         self._current_hair_model: LoadedModel | None = None
         self._current_skin_png: Path | None = None
+        self._current_skin_lut_png: Path | None = None
+        self._current_pose: str = "idol_idle"
+        self._active_mod_pak_path: Path | None = None
         self._current_costume_label: str = ""
         self._shared_bank: dict[str, Path | None] = {}
         self._syncing_idol_ui = False
+        self._syncing_submesh_ui = False
 
         tools_cfg = self.cfg.get("tools", {})
         game_cfg = self.cfg.get("game", {})
@@ -469,6 +488,22 @@ class StarlitMakerWindow(QMainWindow):
             b.clicked.connect(lambda _=False, m=mode: self.viewport.set_view_preset(m))
             f_lay.addWidget(b)
 
+        self.pose_combo = QComboBox()
+        self.pose_combo.setToolTip("切换 3D 骨骼站姿（实时线性蒙皮）")
+        self.pose_combo.addItem("站姿: 偶像自然", "idol_idle")
+        self.pose_combo.addItem("站姿: A-Pose", "a_pose")
+        self.pose_combo.addItem("站姿: T-Pose", "t_pose")
+        self.pose_combo.currentIndexChanged.connect(self._on_pose_changed)
+        f_lay.addWidget(self.pose_combo)
+
+        self.light_combo = QComboBox()
+        self.light_combo.setToolTip("切换舞台光照与氛围")
+        self.light_combo.addItem("灯光: 舞台暖光", "stage_warm")
+        self.light_combo.addItem("灯光: 柔光棚", "studio_soft")
+        self.light_combo.addItem("灯光: 自然光", "daylight")
+        self.light_combo.currentIndexChanged.connect(self._on_light_changed)
+        f_lay.addWidget(self.light_combo)
+
         self.chk_outline = QCheckBox("描边")
         self.chk_outline.setChecked(True)
         self.chk_outline.toggled.connect(self._toggle_outline)
@@ -479,10 +514,6 @@ class StarlitMakerWindow(QMainWindow):
         self.chk_grid.toggled.connect(self._toggle_grid)
         f_lay.addWidget(self.chk_grid)
 
-        btn_load_gltf = QPushButton("📦 外部glTF")
-        btn_load_gltf.clicked.connect(self._open_external_gltf)
-        f_lay.addWidget(btn_load_gltf)
-
         f_lay.addStretch()
 
         btn_import_card = QPushButton("📂 读卡")
@@ -490,8 +521,9 @@ class StarlitMakerWindow(QMainWindow):
         btn_import_card.clicked.connect(self._import_card_dialog)
         f_lay.addWidget(btn_import_card)
 
-        btn_save_card = QPushButton("📸 存为 PNG 卡片")
+        btn_save_card = QPushButton("📸 存卡")
         btn_save_card.setObjectName("cyanBtn")
+        btn_save_card.setToolTip("保存当前 3D 形象与参数为 PNG 人物卡片")
         btn_save_card.clicked.connect(self._save_png_card)
         f_lay.addWidget(btn_save_card)
 
@@ -690,18 +722,69 @@ class StarlitMakerWindow(QMainWindow):
     def _build_costumes_page(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(6)
 
-        t1 = QLabel("👗 官方 108 套原版服装与私服库 — 单击立即 3D 试穿")
+        t2 = QLabel("🧩 本地 ~mods 服装库（单击 3D 试穿 · 右键或上方按钮管理）")
+        t2.setObjectName("secTitle")
+        lay.addWidget(t2)
+
+        mod_flt = QHBoxLayout()
+        mod_flt.setSpacing(6)
+        self.mod_cos_search = QLineEdit()
+        self.mod_cos_search.setPlaceholderText("搜索本地 Mod 服装...")
+        self.mod_cos_search.textChanged.connect(self._populate_tryon_lists)
+        self.mod_cos_filter = QComboBox()
+        self.mod_cos_filter.addItems(["全部", "已启用", "已禁用"])
+        self.mod_cos_filter.currentIndexChanged.connect(self._populate_tryon_lists)
+        mod_flt.addWidget(self.mod_cos_search, 1)
+        mod_flt.addWidget(self.mod_cos_filter, 0)
+        lay.addLayout(mod_flt)
+
+        # Full CRUD toolbar for costumes
+        bar = QHBoxLayout()
+        bar.setSpacing(4)
+        for txt, tip, fn in [
+            ("➕导入", "导入外部 .pak 或 .zip 服装 Mod 到 ~mods/04_Costumes", self._import_costume_mod),
+            ("✏️改名", "重命名选中服装 Mod（同步改名 .sig）", self._rename_selected_costume_mod),
+            ("👁️启停", "启用或禁用选中服装 Mod", self._toggle_selected_costume_mod),
+            ("🗑️删除", "删除选中服装 Mod（移入待移除目录可找回）", self._delete_selected_costume_mod),
+            ("📂定位", "在资源管理器中定位文件", self._reveal_selected_costume_mod),
+            ("📦glTF", "直接预览外部 .gltf 模型", self._open_external_gltf),
+        ]:
+            b = QPushButton(txt)
+            b.setToolTip(tip)
+            b.setStyleSheet("padding: 4px 7px; font-size: 12px;")
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+        lay.addLayout(bar)
+
+        self.tryon_cos_list = QListWidget()
+        self.tryon_cos_list.setMinimumHeight(175)
+        self.tryon_cos_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tryon_cos_list.customContextMenuRequested.connect(self._on_costume_mod_context_menu)
+        self.tryon_cos_list.itemClicked.connect(self._on_tryon_costume_clicked)
+        lay.addWidget(self.tryon_cos_list, 1)
+
+        sub_row = QHBoxLayout()
+        sub_row.setSpacing(6)
+        sub_row.addWidget(QLabel("包内网格:"))
+        self.submesh_combo = QComboBox()
+        _configure_compact_combo(self.submesh_combo, 12)
+        self.submesh_combo.setToolTip("当一个 .pak 内包含多套服装网格时，可在此自由切换")
+        self.submesh_combo.currentIndexChanged.connect(self._on_submesh_combo_changed)
+        sub_row.addWidget(self.submesh_combo, 1)
+        lay.addLayout(sub_row)
+
+        t1 = QLabel("👗 官方 108 套原版服装与私服库 — 单击 3D 试穿")
         t1.setObjectName("secTitle")
         lay.addWidget(t1)
 
         search_row = QHBoxLayout()
         self.cos_search = QLineEdit()
-        self.cos_search.setPlaceholderText("搜索原版服装 (如 cos001, 私服, ゆかた, swimsuit)...")
+        self.cos_search.setPlaceholderText("搜索原版服装 (如 cos001, 私服, ゆかた)...")
         self.cos_search.textChanged.connect(self._populate_official_costumes)
-        btn_scaf = QPushButton("🛠️ 建移植脚手架")
+        btn_scaf = QPushButton("🛠️ 建脚手架")
         btn_scaf.setToolTip("为当前选中的官方服装槽位生成新 Mod 移植目录脚手架")
         btn_scaf.clicked.connect(self._on_create_scaffold_btn)
         search_row.addWidget(self.cos_search, 1)
@@ -709,18 +792,9 @@ class StarlitMakerWindow(QMainWindow):
         lay.addLayout(search_row)
 
         self.official_cos_list = QListWidget()
-        self.official_cos_list.setMinimumHeight(210)
+        self.official_cos_list.setMinimumHeight(165)
         self.official_cos_list.itemClicked.connect(self._on_official_costume_clicked)
         lay.addWidget(self.official_cos_list, 1)
-
-        t2 = QLabel("🧩 本地 ~mods 已装服装包 — 单击试穿 Mod 服装")
-        t2.setObjectName("secTitle")
-        lay.addWidget(t2)
-
-        self.tryon_cos_list = QListWidget()
-        self.tryon_cos_list.setMinimumHeight(180)
-        self.tryon_cos_list.itemClicked.connect(self._on_tryon_costume_clicked)
-        lay.addWidget(self.tryon_cos_list, 1)
         return w
 
     def _build_hair_face_page(self) -> QWidget:
@@ -808,11 +882,11 @@ class StarlitMakerWindow(QMainWindow):
     def _build_mods_page(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(8)
 
         top = QHBoxLayout()
-        t = QLabel("🧩 ~mods 6 大类管理器（双击启用/禁用）")
+        t = QLabel("🧩 ~mods 6 大类管理器（双击启停 · 右键管理）")
         t.setObjectName("secTitle")
         btn_ref = QPushButton("重新扫描")
         btn_ref.clicked.connect(self._refresh_all_data)
@@ -830,7 +904,24 @@ class StarlitMakerWindow(QMainWindow):
         flt.addWidget(self.chk_only_conf)
         lay.addLayout(flt)
 
+        mbar = QHBoxLayout()
+        mbar.setSpacing(4)
+        for txt, fn in [
+            ("➕导入", self._import_costume_mod),
+            ("✏️重命名", self._rename_selected_manager_mod),
+            ("👁️启停", self._toggle_selected_manager_mod),
+            ("🗑️删除", self._delete_selected_manager_mod),
+            ("📂定位", self._reveal_selected_manager_mod),
+        ]:
+            b = QPushButton(txt)
+            b.setStyleSheet("padding: 4px 8px; font-size: 12px;")
+            b.clicked.connect(fn)
+            mbar.addWidget(b)
+        lay.addLayout(mbar)
+
         self.mods_list = QListWidget()
+        self.mods_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.mods_list.customContextMenuRequested.connect(self._on_manager_mod_context_menu)
         self.mods_list.itemDoubleClicked.connect(self._on_toggle_mod_item)
         lay.addWidget(self.mods_list, 1)
         return w
@@ -867,15 +958,31 @@ class StarlitMakerWindow(QMainWindow):
     def _populate_tryon_lists(self) -> None:
         self.tryon_cos_list.clear()
         self.tryon_hair_list.clear()
+        q = self.mod_cos_search.text().strip().lower() if hasattr(self, "mod_cos_search") else ""
+        flt_idx = self.mod_cos_filter.currentIndex() if hasattr(self, "mod_cos_filter") else 0
+
         for m in self.catalog_data.get("mods", []):
             size_mb = m["size_bytes"] / 1e6
             if size_mb > 300:
-                continue  # Skip 1.7 GB mega-collection; all single/multi-costume paks <= 300 MB preview directly
+                continue
             sk_bodies = [s for s in m.get("sk_body_meshes", []) if s.lower().startswith("sk_chr_body_")]
             sk_hairs = m.get("sk_hair_meshes", [])
             if sk_bodies:
-                it = QListWidgetItem(f"👗 {Path(m['rel_path']).stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
-                it.setData(Qt.ItemDataRole.UserRole, (m["abs_path"], sk_bodies))
+                if flt_idx == 1 and not m["enabled"]:
+                    continue
+                if flt_idx == 2 and m["enabled"]:
+                    continue
+                hay = f"{m['rel_path']} {m['name']} {m['summary_zh']}".lower()
+                if q and q not in hay:
+                    continue
+                st = "🟢" if m["enabled"] else "⚪"
+                stem = Path(m["name"]).stem
+                if stem.lower().endswith(".pak"):
+                    stem = stem[:-4]
+                it = QListWidgetItem(f"{st} {stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
+                it.setData(Qt.ItemDataRole.UserRole, m)
+                if not m["enabled"]:
+                    it.setForeground(QColor("#78829e"))
                 self.tryon_cos_list.addItem(it)
             if sk_hairs:
                 it = QListWidgetItem(f"💇 {Path(m['rel_path']).stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
@@ -889,6 +996,7 @@ class StarlitMakerWindow(QMainWindow):
         return idol_id
 
     def _update_viewport_scene(self) -> None:
+        apply_pose_to_model(self._current_body_model, self._current_pose)
         use_bridge = self._current_face_model is None
         self.viewport.set_scene_models(
             body_model=self._current_body_model,
@@ -904,6 +1012,15 @@ class StarlitMakerWindow(QMainWindow):
         cos_txt = self._current_costume_label or "未加载"
         self.mesh_info_lbl.setText(f"3D 实时渲染: {idol_txt} + {cos_txt} ({b_verts + f_verts + h_verts:,} 顶点)")
 
+    def _on_pose_changed(self, idx: int) -> None:
+        if idx >= 0:
+            self._current_pose = str(self.pose_combo.itemData(idx) or "idol_idle")
+            self._update_viewport_scene()
+
+    def _on_light_changed(self, idx: int) -> None:
+        if idx >= 0:
+            self.viewport.set_lighting_preset(str(self.light_combo.itemData(idx) or "stage_warm"))
+
     def _autoload_initial_3d_character(self) -> None:
         """Load real 3D Haruka Amami (chr0101) face/eyes/hair + Colorful Session (cos001A) stage dress on startup."""
         try:
@@ -912,7 +1029,6 @@ class StarlitMakerWindow(QMainWindow):
                 self.load_official_costume_3d("cos001A")
                 return
 
-            # Fallback if retail paks are unavailable
             self._shared_bank = self.extractor.ensure_shared_skin_and_hair(self.mods_dir)
             self._current_skin_png = self._shared_bank.get("skin_png")
             if self._shared_bank.get("hair_gltf"):
@@ -922,8 +1038,8 @@ class StarlitMakerWindow(QMainWindow):
                     fallback_skin_png=self._current_skin_png,
                 )
             if self.tryon_cos_list.count() > 0:
-                payload = self.tryon_cos_list.item(0).data(Qt.ItemDataRole.UserRole)
-                first_pak = Path(payload[0] if isinstance(payload, tuple) else payload)
+                m = self.tryon_cos_list.item(0).data(Qt.ItemDataRole.UserRole)
+                first_pak = Path(m["abs_path"] if isinstance(m, dict) else m[0])
                 self.load_costume_pak_3d(first_pak)
         except Exception as exc:
             self.mesh_info_lbl.setText(f"3D 预加载提示: {exc}")
@@ -944,7 +1060,7 @@ class StarlitMakerWindow(QMainWindow):
             self._syncing_idol_ui = False
 
     def load_retail_idol_3d(self, idol_id: str, refresh_scene: bool = True) -> None:
-        """Extract & bind an idol's real 3D face, eyes, hair, and body skin tone from retail Paks."""
+        """Extract & bind an idol's real 3D face, eyes, hair, and body skin tone + LUT from retail Paks."""
         cid = idol_id.strip().lower()
         self.state["idol_id"] = cid
         self._sync_idol_selectors(cid)
@@ -955,24 +1071,27 @@ class StarlitMakerWindow(QMainWindow):
         try:
             info = self.extractor.extract_retail_idol(cid)
             self._current_skin_png = info.get("skin_png")
+            self._current_skin_lut_png = info.get("skin_lut_png")
             if info.get("face_gltf"):
                 self._current_face_model = load_gltf_model(
                     info["face_gltf"],
                     fallback_skin_png=self._current_skin_png,
+                    fallback_skin_lut_png=self._current_skin_lut_png,
                 )
             if info.get("hair_gltf"):
                 self._current_hair_model = load_gltf_model(
                     info["hair_gltf"],
                     fallback_skin_png=self._current_skin_png,
+                    fallback_skin_lut_png=self._current_skin_lut_png,
                 )
                 self.state["active_hair_pak"] = ""
-            # Update skin texture on currently worn body model so body & face skin match seamlessly
             if self._current_body_model and self._current_skin_png:
                 for prim in self._current_body_model.primitives:
                     if prim.is_skin:
                         prim.texture_path = self._current_skin_png
+                        if self._current_skin_lut_png:
+                            prim.lut_texture_path = self._current_skin_lut_png
             if refresh_scene:
-                # If currently wearing another idol's personal casual outfit (priv_001_chrXXXX), switch casual outfit too
                 cur_cos = str(self.state.get("active_costume_id", ""))
                 if cur_cos.startswith("priv_001_chr") and cid not in cur_cos:
                     cand_priv = f"priv_001_{cid}_a_01"
@@ -986,7 +1105,7 @@ class StarlitMakerWindow(QMainWindow):
     def load_official_costume_3d(self, costume_id: str) -> None:
         """Extract & render any of the 108 official stage or casual costumes from retail Paks (including dual-mesh cos008)."""
         if not self.extractor.can_read_retail_paks:
-            QMessageBox.information(self, "提示", "当前未检测到原版 Paks 密钥配置，请点击下方 ~mods 已装服装包进行 3D 试穿。")
+            QMessageBox.information(self, "提示", "当前未检测到原版 Paks 密钥配置，请点击本地 ~mods 服装包进行 3D 试穿。")
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -999,12 +1118,15 @@ class StarlitMakerWindow(QMainWindow):
                 load_gltf_model(
                     g,
                     fallback_skin_png=self._current_skin_png,
+                    fallback_skin_lut_png=self._current_skin_lut_png,
                     variant_letter=info.get("variant_letter", ""),
                     retail_extractor=self.extractor,
                 )
                 for g in target_gltfs
             ]
             self._current_body_model = merge_loaded_models(loaded_parts)
+            self._active_mod_pak_path = None
+            self._set_submesh_choices([])
             self.state["active_costume_id"] = costume_id
             self.state["active_costume_pak"] = ""
             cos_meta = next((c for c in self.asset_db.get("costumes", []) if c["id"] == costume_id), None)
@@ -1013,11 +1135,47 @@ class StarlitMakerWindow(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
 
-    def load_costume_pak_3d(self, pak_path: Path, sk_stems_hint: list[str] | None = None) -> None:
+    def _set_submesh_choices(self, stems: list[str], active_stem: str = "") -> None:
+        if not hasattr(self, "submesh_combo"):
+            return
+        self._syncing_submesh_ui = True
+        self.submesh_combo.clear()
+        if not stems:
+            self.submesh_combo.addItem("（单网格 / 官方原版）", "")
+            self.submesh_combo.setEnabled(False)
+        else:
+            for s in stems:
+                self.submesh_combo.addItem(s, s)
+            self.submesh_combo.setEnabled(len(stems) > 1)
+            if active_stem:
+                idx = self.submesh_combo.findData(active_stem)
+                if idx >= 0:
+                    self.submesh_combo.setCurrentIndex(idx)
+        self._syncing_submesh_ui = False
+
+    def _on_submesh_combo_changed(self, idx: int) -> None:
+        if self._syncing_submesh_ui or idx < 0 or not self._active_mod_pak_path:
+            return
+        stem = str(self.submesh_combo.itemData(idx) or "")
+        if stem and self._active_mod_pak_path.exists():
+            self.load_costume_pak_3d(self._active_mod_pak_path, preferred_stem=stem)
+
+    def load_costume_pak_3d(
+        self,
+        pak_path: Path,
+        sk_stems_hint: list[str] | None = None,
+        preferred_stem: str = "",
+    ) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             only_stems: list[str] | None = None
-            if sk_stems_hint and pak_path.stat().st_size > 45_000_000:
+            if preferred_stem:
+                base_prefix = preferred_stem.replace("_inner", "")
+                if sk_stems_hint:
+                    only_stems = [s for s in sk_stems_hint if s.lower().startswith(base_prefix.lower())] or [preferred_stem]
+                else:
+                    only_stems = [preferred_stem]
+            elif sk_stems_hint and pak_path.stat().st_size > 45_000_000:
                 cid = str(self.state.get("idol_id", "chr0101")).lower()
                 idol_matches = [s for s in sk_stems_hint if cid in s.lower()]
                 picked = idol_matches[0] if idol_matches else sk_stems_hint[0]
@@ -1032,10 +1190,14 @@ class StarlitMakerWindow(QMainWindow):
                 QMessageBox.information(self, "未找到 3D 网格", f"{pak_path.name} 中不包含可预览的 SK_ 服装骨骼网格。")
                 return
 
-            # Prefer meshes matching the current idol (for multi-idol priv packs), and group same-folder dual meshes (e.g. cos008 + cos008_inner)
             cid = str(self.state.get("idol_id", "chr0101")).lower()
-            idol_gltfs = [g for g in body_gltfs if cid in g.stem.lower()]
-            primary = idol_gltfs[0] if idol_gltfs else body_gltfs[0]
+            if preferred_stem:
+                pref_matches = [g for g in body_gltfs if g.stem.lower() == preferred_stem.lower()]
+                primary = pref_matches[0] if pref_matches else body_gltfs[0]
+            else:
+                idol_gltfs = [g for g in body_gltfs if cid in g.stem.lower()]
+                primary = idol_gltfs[0] if idol_gltfs else body_gltfs[0]
+
             primary_folder = primary.parent
             base_stem = primary.stem.lower().replace("_inner", "")
             companion_gltfs = [
@@ -1050,11 +1212,15 @@ class StarlitMakerWindow(QMainWindow):
                     g,
                     uasset_path=info["uasset_map"].get(g.stem),
                     fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
+                    fallback_skin_lut_png=self._current_skin_lut_png,
                     retail_extractor=self.extractor,
                 )
                 for g in target_gltfs
             ]
             self._current_body_model = merge_loaded_models(loaded_parts)
+            self._active_mod_pak_path = pak_path
+            all_stems = sk_stems_hint if sk_stems_hint else [g.stem for g in body_gltfs]
+            self._set_submesh_choices(all_stems, active_stem=primary.stem)
             self.state["active_costume_pak"] = pak_path.name
             self.state["active_costume_id"] = ""
             self._current_costume_label = f"Mod:{pak_path.stem}"
@@ -1074,11 +1240,171 @@ class StarlitMakerWindow(QMainWindow):
             self.load_official_costume_3d(str(cid))
 
     def _on_tryon_costume_clicked(self, item: QListWidgetItem) -> None:
-        payload = item.data(Qt.ItemDataRole.UserRole)
-        pak_path = Path(payload[0] if isinstance(payload, tuple) else payload)
-        sk_hint = payload[1] if isinstance(payload, tuple) else None
+        m = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(m, dict):
+            pak_path = Path(m["abs_path"])
+            sk_hint = [s for s in m.get("sk_body_meshes", []) if s.lower().startswith("sk_chr_body_")]
+        else:
+            pak_path = Path(m[0] if isinstance(m, tuple) else m)
+            sk_hint = m[1] if isinstance(m, tuple) else None
         if pak_path.exists():
             self.load_costume_pak_3d(pak_path, sk_stems_hint=sk_hint)
+
+    # ------------------------------------------------------------------
+    # Costume & Mod File CRUD (Import / Rename / Toggle / Delete / Reveal)
+    # ------------------------------------------------------------------
+    def _selected_costume_mod_entry(self) -> dict[str, Any] | None:
+        it = self.tryon_cos_list.currentItem()
+        if not it:
+            return None
+        data = it.data(Qt.ItemDataRole.UserRole)
+        return data if isinstance(data, dict) else None
+
+    def _selected_manager_mod_entry(self) -> dict[str, Any] | None:
+        it = self.mods_list.currentItem()
+        if not it:
+            return None
+        rel_path, _ = it.data(Qt.ItemDataRole.UserRole)
+        return next((m for m in self.catalog_data.get("mods", []) if m["rel_path"] == rel_path), None)
+
+    def _import_costume_mod(self) -> None:
+        fp, _ = QFileDialog.getOpenFileName(
+            self, "导入服装 / Mod 包 (.pak 或 .zip)", str(self.repo_root), "Mod Files (*.pak *.zip)"
+        )
+        if not fp:
+            return
+        try:
+            sig = Path(self.cfg.get("game", {}).get("template_sig_path", ""))
+            res = import_mod_pak(Path(fp), self.mods_dir, category="04_Costumes", template_sig=sig if sig.exists() else None)
+            self._refresh_all_data()
+            QMessageBox.information(self, "导入成功", "已导入到 ~mods/04_Costumes:\n" + "\n".join(res["imported"]))
+        except Exception as exc:
+            QMessageBox.warning(self, "导入失败", str(exc))
+
+    def _rename_mod_entry(self, entry: dict[str, Any] | None) -> None:
+        if not entry:
+            QMessageBox.information(self, "提示", "请先选中一个 Mod 项。")
+            return
+        cur_stem = entry["name"][:-4] if entry["name"].lower().endswith(".pak") else Path(entry["name"]).stem
+        new_name, ok = QInputDialog.getText(self, "重命名 Mod", "输入新的 Mod 名称（不含 .pak，将自动同步重命名 .sig）:", text=cur_stem)
+        if not ok or not new_name.strip() or new_name.strip() == cur_stem:
+            return
+        try:
+            rename_mod(self.mods_dir, entry["rel_path"], new_name.strip())
+            self._refresh_all_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "重命名失败", str(exc))
+
+    def _toggle_mod_entry(self, entry: dict[str, Any] | None) -> None:
+        if not entry:
+            QMessageBox.information(self, "提示", "请先选中一个 Mod 项。")
+            return
+        try:
+            toggle_mod(self.mods_dir, entry["rel_path"], not entry["enabled"])
+            self._refresh_all_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "操作失败", str(exc))
+
+    def _delete_mod_entry(self, entry: dict[str, Any] | None) -> None:
+        if not entry:
+            QMessageBox.information(self, "提示", "请先选中一个 Mod 项。")
+            return
+        reply = QMessageBox.question(
+            self,
+            "确认删除 Mod",
+            f"确定删除该 Mod 及其配套 .sig 文件吗？\n\n{entry['rel_path']}\n\n（文件会安全移入 待移除\\04_手动删除的Mod\\，可随时找回）",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            trash = self.repo_root / "待移除" / "04_手动删除的Mod"
+            delete_mod(self.mods_dir, entry["rel_path"], trash_dir=trash)
+            self._refresh_all_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "删除失败", str(exc))
+
+    def _reveal_mod_entry(self, entry: dict[str, Any] | None) -> None:
+        if not entry:
+            return
+        p = Path(entry["abs_path"])
+        if p.exists():
+            subprocess.Popen(["explorer", "/select,", str(p)])
+
+    def _rename_selected_costume_mod(self) -> None:
+        self._rename_mod_entry(self._selected_costume_mod_entry())
+
+    def _toggle_selected_costume_mod(self) -> None:
+        self._toggle_mod_entry(self._selected_costume_mod_entry())
+
+    def _delete_selected_costume_mod(self) -> None:
+        self._delete_mod_entry(self._selected_costume_mod_entry())
+
+    def _reveal_selected_costume_mod(self) -> None:
+        self._reveal_mod_entry(self._selected_costume_mod_entry())
+
+    def _rename_selected_manager_mod(self) -> None:
+        self._rename_mod_entry(self._selected_manager_mod_entry())
+
+    def _toggle_selected_manager_mod(self) -> None:
+        self._toggle_mod_entry(self._selected_manager_mod_entry())
+
+    def _delete_selected_manager_mod(self) -> None:
+        self._delete_mod_entry(self._selected_manager_mod_entry())
+
+    def _reveal_selected_manager_mod(self) -> None:
+        self._reveal_mod_entry(self._selected_manager_mod_entry())
+
+    def _on_costume_mod_context_menu(self, pos: QPoint) -> None:
+        item = self.tryon_cos_list.itemAt(pos)
+        if not item:
+            return
+        self.tryon_cos_list.setCurrentItem(item)
+        entry = self._selected_costume_mod_entry()
+        if not entry:
+            return
+        menu = QMenu(self)
+        act_try = menu.addAction("👗 立即 3D 试穿")
+        act_tog = menu.addAction("⚪ 禁用此 Mod" if entry["enabled"] else "🟢 启用此 Mod")
+        act_ren = menu.addAction("✏️ 重命名...")
+        act_rev = menu.addAction("📂 在资源管理器中打开")
+        menu.addSeparator()
+        act_del = menu.addAction("🗑️ 删除（移入待移除）")
+        chosen = menu.exec(self.tryon_cos_list.mapToGlobal(pos))
+        if chosen == act_try:
+            self._on_tryon_costume_clicked(item)
+        elif chosen == act_tog:
+            self._toggle_mod_entry(entry)
+        elif chosen == act_ren:
+            self._rename_mod_entry(entry)
+        elif chosen == act_rev:
+            self._reveal_mod_entry(entry)
+        elif chosen == act_del:
+            self._delete_mod_entry(entry)
+
+    def _on_manager_mod_context_menu(self, pos: QPoint) -> None:
+        item = self.mods_list.itemAt(pos)
+        if not item:
+            return
+        self.mods_list.setCurrentItem(item)
+        entry = self._selected_manager_mod_entry()
+        if not entry:
+            return
+        menu = QMenu(self)
+        act_tog = menu.addAction("⚪ 禁用此 Mod" if entry["enabled"] else "🟢 启用此 Mod")
+        act_ren = menu.addAction("✏️ 重命名...")
+        act_rev = menu.addAction("📂 在资源管理器中打开")
+        menu.addSeparator()
+        act_del = menu.addAction("🗑️ 删除（移入待移除）")
+        chosen = menu.exec(self.mods_list.mapToGlobal(pos))
+        if chosen == act_tog:
+            self._toggle_mod_entry(entry)
+        elif chosen == act_ren:
+            self._rename_mod_entry(entry)
+        elif chosen == act_rev:
+            self._reveal_mod_entry(entry)
+        elif chosen == act_del:
+            self._delete_mod_entry(entry)
 
     def _on_tryon_hair_clicked(self, item: QListWidgetItem) -> None:
         payload = item.data(Qt.ItemDataRole.UserRole)

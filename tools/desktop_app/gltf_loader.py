@@ -1,9 +1,10 @@
-"""glTF 2.0 binary mesh loader + Starlit Season retail & community mod .pak -> glTF/PNG extractor."""
+"""glTF 2.0 binary mesh loader + Starlit Season multi-texture & skeletal pose extractor."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -33,12 +34,8 @@ TYPE_COUNTS = {
 }
 
 AUX_TEX_SUFFIXES = ("_nml", "_lut", "_ref", "_sdw", "_cmask", "_mask", "_emi", "_ao", "_dmy")
-BASE_TEX_RE = re.compile(
-    r"Name\s*=\s*(?:BaseTexture|baseTexture)\s*\}\s*ParameterValue\s*=\s*Texture2D'[^']*?/([A-Za-z0-9_]+)\.",
-    re.DOTALL,
-)
-ALPHA_TEX_RE = re.compile(
-    r"Name\s*=\s*(?:AlphaTexture|OpacityMaskTexture)\s*\}\s*ParameterValue\s*=\s*Texture2D'[^']*?/([A-Za-z0-9_]+)\.",
+TEX_PARAM_RE = re.compile(
+    r"Name\s*=\s*([A-Za-z0-9_]+)\s*\}\s*ParameterValue\s*=\s*Texture2D'[^']*?/([A-Za-z0-9_]+)\.",
     re.DOTALL,
 )
 BLEND_MODE_RE = re.compile(r"BlendMode\s*=\s*([A-Za-z0-9_]+)")
@@ -51,18 +48,59 @@ DUMP_MAT_RE = re.compile(
 COS_TOKEN_RE = re.compile(r"(cos\d{3})", re.IGNORECASE)
 PRIV_TOKEN_RE = re.compile(r"(priv_?\d{3}_chr\d{4})", re.IGNORECASE)
 
+# Starlit Season Idol Pose presets: {bone_name: (axis_idx 0=X/1=Y/2=Z, angle_degrees)}
+POSE_PRESETS: dict[str, dict[str, list[tuple[int, float]]]] = {
+    "t_pose": {},
+    "a_pose": {
+        "AO_Shoulder_L": [(1, -5.0)],
+        "AO_Shoulder_R": [(1, 5.0)],
+        "AO_Arm_L": [(2, -42.0), (1, -4.0)],
+        "AO_Arm_R": [(2, 42.0), (1, -4.0)],
+        "AO_ForeArm_L": [(1, -8.0)],
+        "AO_ForeArm_R": [(1, -8.0)],
+    },
+    "idol_idle": {
+        "AO_Shoulder_L": [(1, -7.0)],
+        "AO_Shoulder_R": [(1, 7.0)],
+        "AO_Arm_L": [(2, -58.0), (1, -6.0)],
+        "AO_Arm_R": [(2, 58.0), (1, -6.0)],
+        "AO_ForeArm_L": [(1, -15.0), (2, -5.0)],
+        "AO_ForeArm_R": [(1, -15.0), (2, 5.0)],
+        "AS_Hand_L": [(2, 8.0)],
+        "AS_Hand_R": [(2, -8.0)],
+    },
+}
+
+
+@dataclass
+class SkinSkeletonData:
+    nodes: list[dict[str, Any]]
+    joint_node_indices: list[int]
+    inverse_bind_matrices: np.ndarray  # (J, 4, 4) float32
+
 
 @dataclass
 class MeshPrimitiveData:
-    positions: np.ndarray  # (N, 3) float32
-    normals: np.ndarray  # (N, 3) float32
+    positions: np.ndarray  # (N, 3) float32 (currently posed)
+    normals: np.ndarray  # (N, 3) float32 (currently posed)
     uvs: np.ndarray  # (N, 2) float32
     indices: np.ndarray  # (M,) uint32
     material_name: str = ""
     texture_path: Path | None = None
+    lut_texture_path: Path | None = None
+    sdw_texture_path: Path | None = None
+    nml_texture_path: Path | None = None
+    ref_texture_path: Path | None = None
+    cheek_texture_path: Path | None = None
+    outline_weights: np.ndarray | None = None  # (N,) float32 from COLOR_0.a
+    base_positions: np.ndarray | None = None
+    base_normals: np.ndarray | None = None
+    joints: np.ndarray | None = None  # (N, 4) uint16
+    weights: np.ndarray | None = None  # (N, 4) float32
     is_outline: bool = False
     is_skin: bool = False
     is_face: bool = False
+    is_hair: bool = False
     alpha_mode: str = "opaque"  # "opaque" | "mask" | "blend"
     skip_render: bool = False
 
@@ -75,19 +113,128 @@ class LoadedModel:
     bbox_min: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float32))
     bbox_max: np.ndarray = field(default_factory=lambda: np.ones(3, dtype=np.float32))
     head_anchor: tuple[float, float, float] = (0.0, 1.37547, 0.0046)
+    skin_data: SkinSkeletonData | None = None
+    part_skins: list[tuple[int, int, SkinSkeletonData | None]] = field(default_factory=list)
+
+
+def _quat_to_mat3(q: list[float]) -> np.ndarray:
+    qx, qy, qz, qw = q
+    return np.array(
+        [
+            [1.0 - 2.0 * (qy * qy + qz * qz), 2.0 * (qx * qy - qz * qw), 2.0 * (qx * qz + qy * qw)],
+            [2.0 * (qx * qy + qz * qw), 1.0 - 2.0 * (qx * qx + qz * qz), 2.0 * (qy * qz - qx * qw)],
+            [2.0 * (qx * qz - qy * qw), 2.0 * (qy * qz + qx * qw), 1.0 - 2.0 * (qx * qx + qy * qy)],
+        ],
+        dtype=np.float64,
+    )
+
+
+def _axis_angle_mat3(axis: int, deg: float) -> np.ndarray:
+    rad = math.radians(deg)
+    c, s = math.cos(rad), math.sin(rad)
+    if axis == 0:
+        return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], dtype=np.float64)
+    if axis == 1:
+        return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=np.float64)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+
+
+def _compute_skin_matrices(skin: SkinSkeletonData, pose_name: str) -> np.ndarray:
+    """Compute (J, 4, 4) float32 skinning matrices (World_posed @ IBM) for the requested pose."""
+    overrides = POSE_PRESETS.get(pose_name, {})
+    nodes = skin.nodes
+    n_nodes = len(nodes)
+    local_mats = np.zeros((n_nodes, 4, 4), dtype=np.float64)
+    for i, nd in enumerate(nodes):
+        loc = np.eye(4, dtype=np.float64)
+        rot = _quat_to_mat3(nd.get("rotation", [0.0, 0.0, 0.0, 1.0]))
+        nm = nd.get("name", "")
+        if nm in overrides:
+            delta = np.eye(3, dtype=np.float64)
+            for ax, deg in overrides[nm]:
+                delta = delta @ _axis_angle_mat3(ax, deg)
+            rot = rot @ delta
+        sc = np.array(nd.get("scale", [1.0, 1.0, 1.0]), dtype=np.float64)
+        loc[:3, :3] = rot * sc
+        loc[:3, 3] = nd.get("translation", [0.0, 0.0, 0.0])
+        local_mats[i] = loc
+
+    parent_map: dict[int, int] = {}
+    for i, nd in enumerate(nodes):
+        for c in nd.get("children", []):
+            parent_map[c] = i
+
+    world_mats: list[np.ndarray | None] = [None] * n_nodes
+
+    def get_world(idx: int) -> np.ndarray:
+        if world_mats[idx] is not None:
+            return world_mats[idx]  # type: ignore[return-value]
+        p = parent_map.get(idx)
+        w = local_mats[idx] if p is None else (get_world(p) @ local_mats[idx])
+        world_mats[idx] = w
+        return w
+
+    j_count = len(skin.joint_node_indices)
+    skin_mats = np.zeros((j_count, 4, 4), dtype=np.float32)
+    for ji, node_idx in enumerate(skin.joint_node_indices):
+        skin_mats[ji] = (get_world(node_idx) @ skin.inverse_bind_matrices[ji]).astype(np.float32)
+    return skin_mats
+
+
+def apply_pose_to_model(model: LoadedModel | None, pose_name: str = "idol_idle") -> None:
+    """Apply vectorized Linear-Blend Skinning in-place on a LoadedModel (t_pose / a_pose / idol_idle)."""
+    if model is None:
+        return
+    parts = model.part_skins if model.part_skins else [(0, len(model.primitives), model.skin_data)]
+    for start_i, end_i, skin in parts:
+        if pose_name == "t_pose" or skin is None:
+            for p in model.primitives[start_i:end_i]:
+                if p.base_positions is not None:
+                    p.positions = p.base_positions.copy()
+                if p.base_normals is not None:
+                    p.normals = p.base_normals.copy()
+            continue
+
+        skin_mats = _compute_skin_matrices(skin, pose_name)
+        n_joints = len(skin_mats)
+        for p in model.primitives[start_i:end_i]:
+            if p.base_positions is None or p.joints is None or p.weights is None:
+                continue
+            j_idx = np.clip(p.joints.astype(np.int32), 0, n_joints - 1)
+            w = p.weights.astype(np.float32)
+            w_sum = w.sum(axis=1, keepdims=True)
+            w = np.where(w_sum > 1e-6, w / np.maximum(w_sum, 1e-6), np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32))
+
+            # Vectorized 4-bone LBS: M = sum_k w_k * skin_mats[j_k] -> (N, 4, 4)
+            m = (
+                skin_mats[j_idx[:, 0]] * w[:, 0:1, None]
+                + skin_mats[j_idx[:, 1]] * w[:, 1:2, None]
+                + skin_mats[j_idx[:, 2]] * w[:, 2:3, None]
+                + skin_mats[j_idx[:, 3]] * w[:, 3:4, None]
+            )
+            bp = p.base_positions
+            p.positions = (np.einsum("nij,nj->ni", m[:, :3, :3], bp) + m[:, :3, 3]).astype(np.float32)
+            if p.base_normals is not None:
+                nn = np.einsum("nij,nj->ni", m[:, :3, :3], p.base_normals)
+                nl = np.linalg.norm(nn, axis=1, keepdims=True)
+                p.normals = (nn / np.maximum(nl, 1e-6)).astype(np.float32)
 
 
 def merge_loaded_models(models: list[LoadedModel]) -> LoadedModel | None:
-    """Combine complementary meshes of a multi-part costume (e.g. cos008 inner body + outer dress)."""
+    """Combine complementary meshes of a multi-part costume while preserving per-part skeletons for posing."""
     if not models:
         return None
     if len(models) == 1:
         return models[0]
     merged_prims: list[MeshPrimitiveData] = []
+    part_skins: list[tuple[int, int, SkinSkeletonData | None]] = []
     mins: list[np.ndarray] = []
     maxs: list[np.ndarray] = []
     for m in models:
+        start = len(merged_prims)
         merged_prims.extend(m.primitives)
+        end = len(merged_prims)
+        part_skins.append((start, end, m.skin_data))
         mins.append(m.bbox_min)
         maxs.append(m.bbox_max)
     return LoadedModel(
@@ -97,6 +244,8 @@ def merge_loaded_models(models: list[LoadedModel]) -> LoadedModel | None:
         bbox_min=np.min(np.vstack(mins), axis=0),
         bbox_max=np.max(np.vstack(maxs), axis=0),
         head_anchor=models[0].head_anchor,
+        skin_data=models[0].skin_data,
+        part_skins=part_skins,
     )
 
 
@@ -120,6 +269,24 @@ def _read_accessor(gltf: dict[str, Any], buffers: list[bytes], acc_idx: int) -> 
         if num_comp > 1:
             arr = arr.reshape((count, num_comp))
     return arr.copy()
+
+
+def _extract_skin_data(gltf: dict[str, Any], buffers: list[bytes]) -> SkinSkeletonData | None:
+    skins = gltf.get("skins", [])
+    nodes = gltf.get("nodes", [])
+    if not skins or not nodes:
+        return None
+    skin0 = skins[0]
+    joints = [int(j) for j in skin0.get("joints", [])]
+    if not joints:
+        return None
+    if "inverseBindMatrices" in skin0:
+        raw_ibm = _read_accessor(gltf, buffers, skin0["inverseBindMatrices"]).astype(np.float32)
+        # glTF MAT4 is column-major -> transpose each 4x4 matrix to row-major!
+        ibms = raw_ibm.reshape((-1, 4, 4)).transpose(0, 2, 1).copy()
+    else:
+        ibms = np.broadcast_to(np.eye(4, dtype=np.float32), (len(joints), 4, 4)).copy()
+    return SkinSkeletonData(nodes=nodes, joint_node_indices=joints, inverse_bind_matrices=ibms)
 
 
 def _compute_head_anchor(gltf: dict[str, Any]) -> tuple[float, float, float]:
@@ -148,20 +315,11 @@ def _compute_head_anchor(gltf: dict[str, Any]) -> tuple[float, float, float]:
     mat = np.eye(4, dtype=np.float64)
     for ci in chain:
         nd = nodes[ci]
-        t = nd.get("translation", [0.0, 0.0, 0.0])
-        qx, qy, qz, qw = nd.get("rotation", [0.0, 0.0, 0.0, 1.0])
-        s = nd.get("scale", [1.0, 1.0, 1.0])
-        rot = np.array(
-            [
-                [1.0 - 2.0 * (qy * qy + qz * qz), 2.0 * (qx * qy - qz * qw), 2.0 * (qx * qz + qy * qw)],
-                [2.0 * (qx * qy + qz * qw), 1.0 - 2.0 * (qx * qx + qz * qz), 2.0 * (qy * qz - qx * qw)],
-                [2.0 * (qx * qz - qy * qw), 2.0 * (qy * qz + qx * qw), 1.0 - 2.0 * (qx * qx + qy * qy)],
-            ],
-            dtype=np.float64,
-        )
         loc = np.eye(4, dtype=np.float64)
-        loc[:3, :3] = rot * np.array(s, dtype=np.float64)
-        loc[:3, 3] = t
+        loc[:3, :3] = _quat_to_mat3(nd.get("rotation", [0.0, 0.0, 0.0, 1.0])) * np.array(
+            nd.get("scale", [1.0, 1.0, 1.0]), dtype=np.float64
+        )
+        loc[:3, 3] = nd.get("translation", [0.0, 0.0, 0.0])
         mat = mat @ loc
 
     pos = mat[:3, 3]
@@ -206,7 +364,7 @@ def _is_skin_tex_stem(stem: str) -> bool:
 
 
 def _parse_material_props(primary_dirs: list[Path], fallback_dirs: list[Path] | None = None) -> dict[str, dict[str, str]]:
-    """Parse UModel Material/*.props.txt & *.mat with primary (mod) priority and retail fallback inheritance."""
+    """Parse UModel Material/*.props.txt & *.mat capturing Base, Alpha, LUT, SDW, NML, REF, CheekMask."""
     props_map: dict[str, dict[str, str]] = {}
 
     def _ingest_dir(d: Path, is_fallback: bool) -> None:
@@ -215,30 +373,57 @@ def _parse_material_props(primary_dirs: list[Path], fallback_dirs: list[Path] | 
         for p in d.rglob("*.props.txt"):
             mat_key = p.name[: -len(".props.txt")].lower()
             txt = p.read_text(encoding="utf-8", errors="ignore")
-            m_tex = BASE_TEX_RE.search(txt)
-            m_alpha = ALPHA_TEX_RE.search(txt)
             m_blend = BLEND_MODE_RE.search(txt)
-            btex = m_tex.group(1) if m_tex else ""
-            atex = m_alpha.group(1) if m_alpha else ""
-            bmode = m_blend.group(1) if m_blend else ""
+            parsed: dict[str, str] = {
+                "base_tex": "",
+                "alpha_tex": "",
+                "lut_tex": "",
+                "sdw_tex": "",
+                "nml_tex": "",
+                "ref_tex": "",
+                "cheek_tex": "",
+                "blend_mode": m_blend.group(1) if m_blend else "BLEND_Opaque",
+            }
+            for pname, tex_stem in TEX_PARAM_RE.findall(txt):
+                pl = pname.lower()
+                if pl in ("basetexture",):
+                    parsed["base_tex"] = tex_stem
+                elif pl in ("alphatexture", "opacitymasktexture"):
+                    parsed["alpha_tex"] = tex_stem
+                elif pl in ("celshadowtable", "toonshadowtable"):
+                    parsed["lut_tex"] = tex_stem
+                elif pl in ("shadowtexture", "hairshadow", "shadowmap"):
+                    parsed["sdw_tex"] = tex_stem
+                elif pl in ("normal", "normalmap"):
+                    parsed["nml_tex"] = tex_stem
+                elif pl in ("hairtexture", "spheremap"):
+                    parsed["ref_tex"] = tex_stem
+                elif pl in ("cheekmasktexture",):
+                    parsed["cheek_tex"] = tex_stem
 
             if mat_key not in props_map:
-                props_map[mat_key] = {
-                    "base_tex": btex,
-                    "alpha_tex": atex,
-                    "blend_mode": bmode or "BLEND_Opaque",
-                }
+                props_map[mat_key] = parsed
             elif is_fallback:
-                # Fill in inherited base_tex / blend_mode if mod MaterialInstance left BaseTexture=None
                 cur = props_map[mat_key]
-                if not cur["base_tex"] and btex:
-                    cur["base_tex"] = btex
-                if not cur["alpha_tex"] and atex:
-                    cur["alpha_tex"] = atex
+                for field_k in ("base_tex", "alpha_tex", "lut_tex", "sdw_tex", "nml_tex", "ref_tex", "cheek_tex"):
+                    if not cur.get(field_k) and parsed.get(field_k):
+                        cur[field_k] = parsed[field_k]
 
         for p in d.rglob("*.mat"):
             mat_key = p.stem.lower()
-            entry = props_map.setdefault(mat_key, {"base_tex": "", "alpha_tex": "", "blend_mode": "BLEND_Opaque"})
+            entry = props_map.setdefault(
+                mat_key,
+                {
+                    "base_tex": "",
+                    "alpha_tex": "",
+                    "lut_tex": "",
+                    "sdw_tex": "",
+                    "nml_tex": "",
+                    "ref_tex": "",
+                    "cheek_tex": "",
+                    "blend_mode": "BLEND_Opaque",
+                },
+            )
             if entry["base_tex"]:
                 continue
             for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -259,7 +444,7 @@ def _parse_material_props(primary_dirs: list[Path], fallback_dirs: list[Path] | 
 
 
 def _composite_base_and_alpha_png(base_png: Path, alpha_png: Path, out_dir: Path) -> Path:
-    """Bake a separate AlphaTexture mask into BaseTexture RGBA for translucent mod outfits (e.g. 8_Translucent_Shirt)."""
+    """Bake a separate AlphaTexture mask into BaseTexture RGBA for translucent mod outfits."""
     out_dir.mkdir(parents=True, exist_ok=True)
     comp_path = out_dir / f"_alpha_comp_{base_png.stem}_{alpha_png.stem}.png"
     if comp_path.exists():
@@ -270,7 +455,6 @@ def _composite_base_and_alpha_png(base_png: Path, alpha_png: Path, out_dir: Path
         alpha_img = alpha_img.resize(base_img.size, Image.Resampling.BILINEAR)
     b_arr = np.array(base_img, dtype=np.uint8)
     a_arr = np.array(alpha_img, dtype=np.uint8)
-    # Use alpha channel if non-trivial, otherwise luminance of RGB mask
     if int(a_arr[..., 3].min()) < 245 and int(a_arr[..., 3].max()) > 10:
         mask = a_arr[..., 3]
     else:
@@ -294,20 +478,17 @@ def _resolve_dummy_material_slots(
     resolved = list(raw_mat_names)
 
     if dump_mats:
-        # Step 1: exact 1-to-1 length match when no LODMaterialMap remap exists
         if len(dump_mats) == n and not lod_map:
             for i in range(n):
                 if not resolved[i] or resolved[i].lower().startswith("dummy_material"):
                     resolved[i] = dump_mats[i]
             return resolved
 
-        # Step 2: apply explicit LODMaterialMap[sec] >= 0 mappings first
         for i in range(n):
             if not resolved[i] or resolved[i].lower().startswith("dummy_material"):
                 if i < len(lod_map) and 0 <= lod_map[i] < len(dump_mats):
                     resolved[i] = dump_mats[lod_map[i]]
 
-        # Step 3: fill remaining dummy slots in serialized order from unused dump_mats
         already = {m.lower() for m in resolved if m and not m.lower().startswith("dummy_material")}
         remaining = [m for m in dump_mats if m.lower() not in already]
         rem_idx = 0
@@ -322,7 +503,6 @@ def _resolve_dummy_material_slots(
                     resolved[i] = dump_mats[-1]
         return resolved
 
-    # Fallback if only alphabetical uasset_mats are available
     if uasset_mats:
         for i in range(n):
             if not resolved[i] or resolved[i].lower().startswith("dummy_material"):
@@ -367,10 +547,10 @@ def resolve_primitive_materials(
     material_props: dict[str, dict[str, str]] | None = None,
     variant_letter: str = "",
     composite_cache_dir: Path | None = None,
+    fallback_skin_lut_png: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Accurately bind each glTF primitive to its diffuse PNG, alpha blend mode, skin/face/outline flags."""
+    """Accurately bind each glTF primitive to Diffuse, LUT, SDW, NML, REF, CheekMask & blend mode."""
     props = material_props or {}
-    # Keep first occurrence so primary (mod) PNGs take priority over fallback (retail) PNGs with same stem!
     png_by_stem: dict[str, Path] = {}
     for p in texture_files:
         k = p.stem.lower()
@@ -404,6 +584,7 @@ def resolve_primitive_materials(
         is_outline = ("outline" in mlow) if has_explicit_outline else (idx >= non_outline_end)
         skip_render = False
         is_face = "face" in mlow
+        is_hair = "hair" in mlow
         alpha_mode = "opaque"
 
         x_span = prim_x_spans[idx] if (prim_x_spans and idx < len(prim_x_spans)) else 0.0
@@ -414,17 +595,33 @@ def resolve_primitive_materials(
         if not is_outline:
             if "body_skin" in mlow or mlow.endswith("_skin") or "_nail" in mlow or "body_skmo" in mlow:
                 is_skin = True
-            elif not is_face and "hair" not in mlow and prim_count >= 3 and not mlow.startswith("mi_chr_"):
+            elif not is_face and not is_hair and prim_count >= 3 and not mlow.startswith("mi_chr_"):
                 if y_max > 1.345 or x_span > 1.15 or (v_cnt < 500 and x_span > 0.95):
                     is_skin = True
 
-        tex: Path | None = None
-        if not is_outline:
-            pinfo = props.get(mlow, {})
-            btex = pinfo.get("base_tex", "").lower()
-            atex = pinfo.get("alpha_tex", "").lower()
-            bmode = pinfo.get("blend_mode", "BLEND_Opaque")
+        pinfo = props.get(mlow, {})
+        btex = pinfo.get("base_tex", "").lower()
+        atex = pinfo.get("alpha_tex", "").lower()
+        bmode = pinfo.get("blend_mode", "BLEND_Opaque")
 
+        tex: Path | None = None
+        lut_tex: Path | None = None
+        sdw_tex: Path | None = None
+        nml_tex: Path | None = None
+        ref_tex: Path | None = None
+        cheek_tex: Path | None = None
+
+        if is_outline:
+            # Bind BaseTexture even on outlines so GLSL can tint outlines to 36% of surface color (authentic anime look!)
+            if "skin" in mlow:
+                tex = fallback_skin_png or (skin_pngs[0] if skin_pngs else None)
+            elif btex:
+                tex = png_by_stem.get(btex)
+            elif is_hair:
+                tex = next((p for p in diffuse_pngs if "hair" in p.stem.lower()), None)
+            elif cloth_pngs:
+                tex = cloth_pngs[0]
+        else:
             if "eyelens_mask" in mlow:
                 skip_render = True
             elif "eyelens" in mlow:
@@ -443,7 +640,6 @@ def resolve_primitive_materials(
                 tex = png_by_stem.get(btex)
                 alpha_mode = "opaque"
             elif is_skin:
-                # Always prefer the currently selected idol's skin tone texture for seamless neck/body skin!
                 tex = fallback_skin_png or png_by_stem.get(btex) or (skin_pngs[0] if skin_pngs else None)
             else:
                 if btex:
@@ -453,7 +649,6 @@ def resolve_primitive_materials(
                     if not tex:
                         tex = png_by_stem.get(btex)
 
-                # Try matching MI_chr_body_cos015_a_02_A -> T_chr_body_cos015_a_02 directly by stem prefix!
                 if not tex and mlow.startswith("mi_chr_body_"):
                     core = re.sub(r"_(?:[a-f]|mask[a-z0-9]*|transparent[a-z0-9]*)$", "", mlow)
                     cand_t = "t_" + core[3:]
@@ -467,7 +662,6 @@ def resolve_primitive_materials(
                                     tex = p
                                     break
 
-                # Bake separate AlphaTexture mask ONLY when it is a distinct grayscale mask (e.g. T_chr_body_cos021_alpha1)
                 if (
                     tex
                     and atex
@@ -488,7 +682,6 @@ def resolve_primitive_materials(
                     elif "BLEND_Translucent" in bmode or "transparent" in mlow:
                         alpha_mode = "blend"
 
-            # Final fallbacks if still unresolved
             if is_face and not tex:
                 for k, p in png_by_stem.items():
                     if "eye" in mlow and k.endswith("_face_eye"):
@@ -497,26 +690,50 @@ def resolve_primitive_materials(
                     if k.endswith("_face"):
                         tex = p
                         break
-            elif "hair" in mlow and not tex:
+            elif is_hair and not tex:
                 for p in diffuse_pngs:
                     if "hair" in p.stem.lower():
                         tex = p
                         break
             elif not is_skin and not is_face and not tex:
-                # Strictly pick only from cloth_pngs — NEVER paint clothes with skin_pngs!
                 if cloth_pngs:
                     pool = [p for p in cloth_pngs if f"_{variant_letter.lower()}_" in p.stem.lower()] if variant_letter else []
                     pool = pool or cloth_pngs
                     tex = pool[min(cloth_cursor, len(pool) - 1)]
                     cloth_cursor += 1
 
+            # Resolve Bandai Namco Starlit Season auxiliary shader textures (_lut, _sdw, _nml, _ref, _cheeks_cmask)
+            base_stem = tex.stem.lower() if tex else btex
+            lut_key = pinfo.get("lut_tex", "").lower()
+            sdw_key = pinfo.get("sdw_tex", "").lower()
+            nml_key = pinfo.get("nml_tex", "").lower()
+            ref_key = pinfo.get("ref_tex", "").lower()
+            chk_key = pinfo.get("cheek_tex", "").lower()
+
+            lut_tex = png_by_stem.get(lut_key) or (png_by_stem.get(f"{base_stem}_lut") if base_stem else None)
+            if is_skin and not lut_tex:
+                lut_tex = fallback_skin_lut_png
+            sdw_tex = png_by_stem.get(sdw_key) or (png_by_stem.get(f"{base_stem}_sdw") if base_stem else None)
+            nml_tex = png_by_stem.get(nml_key) or (png_by_stem.get(f"{base_stem}_nml") if base_stem else None)
+            ref_tex = png_by_stem.get(ref_key) or (png_by_stem.get(f"{base_stem}_ref") if base_stem else None)
+            if "face_base" in mlow:
+                cheek_tex = png_by_stem.get(chk_key) or next(
+                    (p for k, p in png_by_stem.items() if k.endswith("_face_cheeks_cmask")), None
+                )
+
         results.append(
             {
                 "material_name": mat_name,
                 "texture_path": tex,
+                "lut_texture_path": lut_tex,
+                "sdw_texture_path": sdw_tex,
+                "nml_texture_path": nml_tex,
+                "ref_texture_path": ref_tex,
+                "cheek_texture_path": cheek_tex,
                 "is_outline": is_outline,
                 "is_skin": is_skin,
                 "is_face": is_face,
+                "is_hair": is_hair,
                 "alpha_mode": alpha_mode,
                 "skip_render": skip_render,
             }
@@ -549,18 +766,18 @@ def load_gltf_model(
     uasset_path: Path | None = None,
     extra_texture_dirs: list[Path] | None = None,
     fallback_skin_png: Path | None = None,
+    fallback_skin_lut_png: Path | None = None,
     variant_letter: str = "",
     matmap_info: dict[str, Any] | None = None,
     retail_extractor: "PakPreviewExtractor | None" = None,
 ) -> LoadedModel:
-    """Parse a UModel-exported .gltf + .bin, recover real MI_* slots, and inherit missing retail materials/textures."""
+    """Parse a UModel .gltf + .bin, recover real MI_* slots, auxiliary maps, and skeletal skinning."""
     gltf = json.loads(gltf_path.read_text(encoding="utf-8"))
     base_dir = gltf_path.parent
     buffers: list[bytes] = []
     for b in gltf.get("buffers", []):
         buffers.append((base_dir / b["uri"]).read_bytes())
 
-    # Auto-discover <slot>/matmaps/<stem>.matmap.json if not explicitly passed
     if matmap_info is None:
         for anc in base_dir.parents:
             cand = anc / "matmaps" / f"{gltf_path.stem}.matmap.json"
@@ -574,7 +791,7 @@ def load_gltf_model(
     gltf_materials = [m.get("name", "") for m in gltf.get("materials", [])]
     uasset_mat_names = extract_uasset_material_names(uasset_path)
 
-    raw_prims: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]] = []
+    raw_prims: list[dict[str, Any]] = []
     for mesh in gltf.get("meshes", []):
         for prim in mesh.get("primitives", []):
             attrs = prim["attributes"]
@@ -593,11 +810,44 @@ def load_gltf_model(
             else:
                 idx = np.arange(len(pos), dtype=np.uint32)
 
+            outline_w = np.full(len(pos), 0.55, dtype=np.float32)
+            if "COLOR_0" in attrs:
+                col = _read_accessor(gltf, buffers, attrs["COLOR_0"])
+                if col.ndim == 2 and col.shape[1] >= 4:
+                    if col.dtype == np.uint8:
+                        outline_w = (col[:, 3].astype(np.float32) / 255.0)
+                    elif col.dtype == np.uint16:
+                        outline_w = (col[:, 3].astype(np.float32) / 65535.0)
+                    else:
+                        outline_w = np.clip(col[:, 3].astype(np.float32), 0.0, 1.0)
+
+            joints = _read_accessor(gltf, buffers, attrs["JOINTS_0"]).astype(np.uint16) if "JOINTS_0" in attrs else None
+            weights = None
+            if "WEIGHTS_0" in attrs:
+                rw = _read_accessor(gltf, buffers, attrs["WEIGHTS_0"])
+                if rw.dtype == np.uint8:
+                    weights = rw.astype(np.float32) / 255.0
+                elif rw.dtype == np.uint16:
+                    weights = rw.astype(np.float32) / 65535.0
+                else:
+                    weights = rw.astype(np.float32)
+
             m_idx = prim.get("material")
             m_name = gltf_materials[m_idx] if (m_idx is not None and 0 <= m_idx < len(gltf_materials)) else ""
-            raw_prims.append((pos, nrm, uv, idx, m_name))
+            raw_prims.append(
+                {
+                    "pos": pos,
+                    "nrm": nrm,
+                    "uv": uv,
+                    "idx": idx,
+                    "outline_w": outline_w,
+                    "joints": joints,
+                    "weights": weights,
+                    "m_name": m_name,
+                }
+            )
 
-    raw_mat_names = [p[4] for p in raw_prims]
+    raw_mat_names = [p["m_name"] for p in raw_prims]
     dump_mats = (matmap_info or {}).get("dump_mats", [])
     lod_map = (matmap_info or {}).get("lod_map", [])
     mat_names = _resolve_dummy_material_slots(raw_mat_names, dump_mats, lod_map, uasset_mat_names)
@@ -610,7 +860,6 @@ def load_gltf_model(
     if extra_texture_dirs:
         primary_dirs.extend(extra_texture_dirs)
 
-    # Inherit unmodified materials & textures from retail Paks when loading partial/mesh-only community mods!
     fallback_dirs: list[Path] = []
     if retail_extractor is not None and retail_extractor.can_read_retail_paks:
         for tok in _collect_referenced_costume_tokens(mat_names, gltf_path):
@@ -632,9 +881,9 @@ def load_gltf_model(
                     png_files.append(p)
 
     material_props = _parse_material_props(primary_dirs, fallback_dirs)
-    vert_counts = [len(p[0]) for p in raw_prims]
-    x_spans = [float(p[0][:, 0].max() - p[0][:, 0].min()) if len(p[0]) else 0.0 for p in raw_prims]
-    y_maxs = [float(p[0][:, 1].max()) if len(p[0]) else 0.0 for p in raw_prims]
+    vert_counts = [len(p["pos"]) for p in raw_prims]
+    x_spans = [float(p["pos"][:, 0].max() - p["pos"][:, 0].min()) if len(p["pos"]) else 0.0 for p in raw_prims]
+    y_maxs = [float(p["pos"][:, 1].max()) if len(p["pos"]) else 0.0 for p in raw_prims]
     comp_dir = (retail_extractor.cache_root / "_composited_tex") if retail_extractor else base_dir
 
     resolved = resolve_primitive_materials(
@@ -648,25 +897,39 @@ def load_gltf_model(
         material_props=material_props,
         variant_letter=variant_letter,
         composite_cache_dir=comp_dir,
+        fallback_skin_lut_png=fallback_skin_lut_png,
     )
 
     prims: list[MeshPrimitiveData] = []
     all_mins: list[np.ndarray] = []
     all_maxs: list[np.ndarray] = []
-    for (pos, nrm, uv, idx, _), info in zip(raw_prims, resolved):
+    for rp, info in zip(raw_prims, resolved):
         if info["skip_render"]:
             continue
+        pos = rp["pos"]
+        nrm = rp["nrm"]
         prims.append(
             MeshPrimitiveData(
-                positions=pos,
-                normals=nrm,
-                uvs=uv,
-                indices=idx,
+                positions=pos.copy(),
+                normals=nrm.copy(),
+                uvs=rp["uv"],
+                indices=rp["idx"],
                 material_name=info["material_name"],
                 texture_path=info["texture_path"],
+                lut_texture_path=info["lut_texture_path"],
+                sdw_texture_path=info["sdw_texture_path"],
+                nml_texture_path=info["nml_texture_path"],
+                ref_texture_path=info["ref_texture_path"],
+                cheek_texture_path=info["cheek_texture_path"],
+                outline_weights=rp["outline_w"],
+                base_positions=pos,
+                base_normals=nrm,
+                joints=rp["joints"],
+                weights=rp["weights"],
                 is_outline=info["is_outline"],
                 is_skin=info["is_skin"],
                 is_face=info["is_face"],
+                is_hair=info["is_hair"],
                 alpha_mode=info["alpha_mode"],
             )
         )
@@ -676,6 +939,7 @@ def load_gltf_model(
     bmin = np.min(np.vstack(all_mins), axis=0) if all_mins else np.zeros(3, dtype=np.float32)
     bmax = np.max(np.vstack(all_maxs), axis=0) if all_maxs else np.ones(3, dtype=np.float32)
     head_anchor = _compute_head_anchor(gltf)
+    skin_data = _extract_skin_data(gltf, buffers)
     return LoadedModel(
         name=gltf_path.stem,
         gltf_path=gltf_path,
@@ -683,6 +947,8 @@ def load_gltf_model(
         bbox_min=bmin,
         bbox_max=bmax,
         head_anchor=head_anchor,
+        skin_data=skin_data,
+        part_skins=[(0, len(prims), skin_data)],
     )
 
 
@@ -709,7 +975,6 @@ class PakPreviewExtractor:
         self.cache_root.mkdir(parents=True, exist_ok=True)
 
     def _ensure_aes_key(self) -> str:
-        """Return valid 0x... AES key for retail paks; NEVER invoke UModel on encrypted paks without a key."""
         if self.aes_key:
             return self.aes_key
         if self.aesdumpster_exe and self.aesdumpster_exe.exists() and self.game_root:
@@ -731,7 +996,6 @@ class PakPreviewExtractor:
         return bool(self.paks_dir and self.paks_dir.exists() and self.umodel_exe.exists() and self._ensure_aes_key())
 
     def _dump_sk_material_map(self, unp_dir: Path, sk_uasset: Path) -> dict[str, Any]:
-        """Run fast `umodel -notex -dump` (~20ms) to get exact serialized FSkeletalMaterial MI_* slot order."""
         rel = str(sk_uasset.relative_to(unp_dir)).replace("\\", "/")
         res = subprocess.run(
             [str(self.umodel_exe), f"-path={unp_dir}", "-game=ue4.24", "-notex", "-dump", rel],
@@ -753,7 +1017,6 @@ class PakPreviewExtractor:
                 if m:
                     nm = m.group(1) or m.group(2) or m.group(3)
                     if nm and nm != sk_uasset.stem and not nm.startswith("S_chr_"):
-                        # Deduplicate immediate "Loading package: .../X.uasset" followed by "WARNING: Import(X) not found"
                         if "WARNING: Import(" in ln and nm == last_loaded_pkg:
                             continue
                         mats.append(nm)
@@ -764,7 +1027,6 @@ class PakPreviewExtractor:
         return {"dump_mats": mats, "lod_map": lod_map}
 
     def extract_retail_idol(self, idol_id: str) -> dict[str, Any]:
-        """Extract real 3D face + eyes + hair + skin of any of the 35 idols (chr0101..chr0802) from retail Paks."""
         cid = idol_id.strip().lower()
         slot = self.cache_root / "retail_idols" / cid
         done_flag = slot / "_done_v2.flag"
@@ -796,17 +1058,18 @@ class PakPreviewExtractor:
         face_gltf = next((g for g in gltfs if g.stem.lower().endswith("_face")), None)
         hair_gltf = next((g for g in gltfs if "hair" in g.stem.lower()), None)
         skin_png = next((p for p in pngs if p.stem.lower() == f"t_chr_{cid}_skin"), None)
+        skin_lut_png = next((p for p in pngs if p.stem.lower() == f"t_chr_{cid}_skin_lut"), None)
         return {
             "idol_id": cid,
             "slot": slot,
             "face_gltf": face_gltf,
             "hair_gltf": hair_gltf,
             "skin_png": skin_png,
+            "skin_lut_png": skin_lut_png,
             "pngs": pngs,
         }
 
     def extract_retail_costume(self, costume_id: str) -> dict[str, Any]:
-        """Extract any of the 108 official stage/casual costumes from retail Paks (including dual-mesh cos008)."""
         cid = costume_id.strip()
         folder = costume_ue4_folder(cid)
         m_var = VARIANT_SUFFIX_RE.match(cid)
@@ -846,7 +1109,6 @@ class PakPreviewExtractor:
                 if f"_{variant_letter}_" in g.stem.lower() or g.stem.lower().endswith(f"_{variant_letter}")
             ]
         if not matched_gltfs and gltfs:
-            # Group complementary parts of the first variant (e.g. SK_chr_body_cos008_a + SK_chr_body_cos008_a_inner)
             first_stem = gltfs[0].stem.lower()
             matched_gltfs = [g for g in gltfs if g.stem.lower() == first_stem or g.stem.lower().startswith(first_stem + "_")]
 
@@ -861,7 +1123,6 @@ class PakPreviewExtractor:
         }
 
     def ensure_shared_skin_and_hair(self, mods_dir: Path) -> dict[str, Path | None]:
-        """Fallback: extract shared skin/hair from unencrypted ~mods if retail paks are unavailable."""
         bank = self.cache_root / "_shared_bank"
         marker = bank / "_ready.json"
         if marker.exists():
@@ -899,7 +1160,6 @@ class PakPreviewExtractor:
         return {k: (Path(v) if v else None) for k, v in found.items()}
 
     def extract_pak_to_cache(self, pak_path: Path, only_stems: list[str] | None = None) -> dict[str, Any]:
-        """Unpack a community mod .pak and resiliently export SkeletalMeshes, Textures, and MI_* slot maps."""
         stat = pak_path.stat()
         suffix = "_" + "_".join(sorted(only_stems)[:2]) if only_stems else ""
         key = hashlib.sha1(f"{pak_path.name}:{stat.st_size}:{int(stat.st_mtime)}_v3{suffix}".encode()).hexdigest()[:12]
@@ -918,7 +1178,6 @@ class PakPreviewExtractor:
             subprocess.run([str(self.repak_exe), "unpack", str(pak_path), "-o", str(unp)], check=True, capture_output=True)
 
             if only_stems:
-                # Selective fast export for large multi-costume packs (>50 MB)
                 target_set = {s.lower() for s in only_stems}
                 target_folders: set[Path] = set()
                 for sk in unp.rglob("SK_*.uasset"):
@@ -943,7 +1202,6 @@ class PakPreviewExtractor:
                     [str(self.umodel_exe), f"-path={unp}", f"-out={out}", "-game=ue4.24", "-export", "-gltf", "-png", "*"],
                     capture_output=True,
                 )
-                # Resilient fallback if a hex-edited MaterialInstance crashed UModel mid-batch (e.g. cos008.pak C00000FD)
                 exported_stems = {g.stem.lower() for g in out.rglob("*.gltf")}
                 sk_uassets = [u for u in sorted(unp.rglob("SK_*.uasset")) if "/mesh/" in str(u).replace("\\", "/").lower()]
                 if res.returncode != 0 or any(u.stem.lower() not in exported_stems for u in sk_uassets):
@@ -963,7 +1221,6 @@ class PakPreviewExtractor:
                                     capture_output=True,
                                 )
 
-            # Dump exact FSkeletalMaterial slot mappings for every exported SK_*.gltf
             for g in sorted(out.rglob("*.gltf")):
                 matches = list(unp.rglob(f"{g.stem}.uasset"))
                 if matches:

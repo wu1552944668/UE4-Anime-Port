@@ -447,6 +447,133 @@ def toggle_mod(mods_dir: Path, rel_path: str, enable: bool) -> dict[str, Any]:
     }
 
 
+def rename_mod(mods_dir: Path, rel_path: str, new_stem: str) -> dict[str, Any]:
+    """Rename a mod .pak/.pak.disabled and its companion .sig/.json files safely inside mods_dir."""
+    mods_root = mods_dir.resolve()
+    target = (mods_root / rel_path).resolve()
+    if mods_root not in target.parents or not target.exists():
+        raise FileNotFoundError(f"Mod file not found: {rel_path}")
+
+    clean_stem = re.sub(r'[<>:"/\\|?*]+', "_", new_stem.strip())
+    if clean_stem.lower().endswith(".pak.disabled"):
+        clean_stem = clean_stem[: -len(".pak.disabled")]
+    elif clean_stem.lower().endswith(".pak"):
+        clean_stem = clean_stem[:-4]
+    if not clean_stem:
+        raise ValueError("新名称不能为空")
+
+    is_disabled = target.name.lower().endswith(".pak.disabled")
+    old_base = target.name[: -len(".pak.disabled")] if is_disabled else target.name[:-4]
+    new_pak_name = f"{clean_stem}.pak.disabled" if is_disabled else f"{clean_stem}.pak"
+    dest_pak = target.with_name(new_pak_name)
+    if dest_pak.exists() and dest_pak != target:
+        raise FileExistsError(f"目标名称已存在: {new_pak_name}")
+
+    target.rename(dest_pak)
+    renamed_companions: list[str] = []
+    for ext in (".sig", ".json"):
+        old_c = target.with_name(old_base + ext)
+        if old_c.exists():
+            new_c = dest_pak.with_name(clean_stem + ext)
+            old_c.rename(new_c)
+            renamed_companions.append(new_c.name)
+
+    return {
+        "status": "ok",
+        "old_rel_path": rel_path,
+        "new_rel_path": str(dest_pak.relative_to(mods_root)).replace("\\", "/"),
+        "companions": renamed_companions,
+    }
+
+
+def delete_mod(mods_dir: Path, rel_path: str, trash_dir: Path | None = None) -> dict[str, Any]:
+    """Delete a mod .pak/.pak.disabled and its companion .sig/.json (moves to trash_dir if provided)."""
+    mods_root = mods_dir.resolve()
+    target = (mods_root / rel_path).resolve()
+    if mods_root not in target.parents or not target.exists():
+        raise FileNotFoundError(f"Mod file not found: {rel_path}")
+
+    is_disabled = target.name.lower().endswith(".pak.disabled")
+    old_base = target.name[: -len(".pak.disabled")] if is_disabled else target.name[:-4]
+    files_to_remove = [target]
+    for ext in (".sig", ".json"):
+        comp = target.with_name(old_base + ext)
+        if comp.exists():
+            files_to_remove.append(comp)
+
+    moved_to: list[str] = []
+    if trash_dir is not None:
+        trash_dir.mkdir(parents=True, exist_ok=True)
+        for f in files_to_remove:
+            dest = trash_dir / f.name
+            if dest.exists():
+                dest = trash_dir / f"{f.stem}_{abs(hash(str(f))) % 10000}{f.suffix}"
+            shutil.move(str(f), str(dest))
+            moved_to.append(str(dest))
+    else:
+        for f in files_to_remove:
+            f.unlink(missing_ok=True)
+
+    return {
+        "status": "ok",
+        "rel_path": rel_path,
+        "removed_count": len(files_to_remove),
+        "moved_to": moved_to,
+    }
+
+
+def import_mod_pak(
+    src_path: Path,
+    mods_dir: Path,
+    category: str = "04_Costumes",
+    template_sig: Path | None = None,
+) -> dict[str, Any]:
+    """Import an external .pak (or .zip containing .pak files) into ~mods/<category>/ with matching .sig."""
+    import zipfile
+
+    dest_dir = mods_dir / category
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    imported: list[str] = []
+
+    def _ensure_sig(pak_dst: Path, sibling_sig: Path | None = None) -> None:
+        sig_dst = pak_dst.with_suffix(".sig")
+        if sig_dst.exists():
+            return
+        if sibling_sig and sibling_sig.exists():
+            shutil.copy2(sibling_sig, sig_dst)
+        elif template_sig and template_sig.exists():
+            shutil.copy2(template_sig, sig_dst)
+
+    if src_path.suffix.lower() == ".pak":
+        dst = dest_dir / src_path.name
+        shutil.copy2(src_path, dst)
+        _ensure_sig(dst, src_path.with_suffix(".sig"))
+        imported.append(str(dst.relative_to(mods_dir)).replace("\\", "/"))
+    elif src_path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(src_path, "r") as zf:
+            names = zf.namelist()
+            for nm in names:
+                if nm.lower().endswith(".pak") and not nm.endswith("/"):
+                    fname = Path(nm).name
+                    dst = dest_dir / fname
+                    with zf.open(nm) as src_f, dst.open("wb") as out_f:
+                        shutil.copyfileobj(src_f, out_f)
+                    # Check if matching .sig is inside zip
+                    sig_nm = nm[:-4] + ".sig"
+                    if sig_nm in names:
+                        with zf.open(sig_nm) as sf, dst.with_suffix(".sig").open("wb") as of:
+                            shutil.copyfileobj(sf, of)
+                    else:
+                        _ensure_sig(dst)
+                    imported.append(str(dst.relative_to(mods_dir)).replace("\\", "/"))
+    else:
+        raise ValueError(f"仅支持导入 .pak 或 .zip 文件: {src_path.name}")
+
+    if not imported:
+        raise ValueError(f"压缩包中未找到任何 .pak 文件: {src_path.name}")
+    return {"status": "ok", "imported": imported}
+
+
 def organize_mods_by_category(mods_dir: Path, apply: bool = False) -> dict[str, Any]:
     """Organize loose or miscategorized .pak (+ .sig / .json) files into their true 01..06 category folders."""
     catalog = scan_mods_dir(mods_dir)

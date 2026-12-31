@@ -1,4 +1,4 @@
-"""Hardware-accelerated Qt6 QOpenGLWidget 3D viewport with GLSL anime toon shader & glTF rendering."""
+"""Hardware-accelerated Qt6 QOpenGLWidget 3D viewport with Starlit Season multi-texture anime cel shader."""
 
 from __future__ import annotations
 
@@ -15,11 +15,38 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from .gltf_loader import LoadedModel, MeshPrimitiveData
 
+BG_VERT_SRC = """
+#version 330 core
+out vec2 v_uv;
+void main() {
+    vec2 pos[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    v_uv = pos[gl_VertexID] * 0.5 + 0.5;
+    gl_Position = vec4(pos[gl_VertexID], 0.9999, 1.0);
+}
+"""
+
+BG_FRAG_SRC = """
+#version 330 core
+in vec2 v_uv;
+uniform vec3 u_bg_top;
+uniform vec3 u_bg_bot;
+uniform vec3 u_bg_glow;
+out vec4 fragColor;
+void main() {
+    vec3 col = mix(u_bg_bot, u_bg_top, smoothstep(0.0, 1.0, v_uv.y));
+    float d = length((v_uv - vec2(0.5, 0.54)) * vec2(1.15, 0.95));
+    float glow = exp(-d * d * 3.8);
+    col += u_bg_glow * glow * 0.34;
+    fragColor = vec4(col, 1.0);
+}
+"""
+
 VERT_SHADER_SRC = """
 #version 330 core
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in vec2 a_uv;
+layout(location = 3) in float a_outline_w;
 
 uniform mat4 u_mvp;
 uniform mat4 u_model;
@@ -49,7 +76,8 @@ void main() {
     }
 
     if (u_outline_push > 0.0) {
-        p += n * u_outline_push;
+        float w_scale = clamp(a_outline_w, 0.18, 1.0);
+        p += n * (u_outline_push * w_scale);
     }
 
     vec4 wp = u_model * vec4(p, 1.0);
@@ -67,61 +95,176 @@ in vec3 v_world_pos;
 in vec2 v_uv;
 
 uniform sampler2D u_tex;
+uniform sampler2D u_lut_tex;
+uniform sampler2D u_sdw_tex;
+uniform sampler2D u_nml_tex;
+uniform sampler2D u_ref_tex;
+uniform sampler2D u_cheek_tex;
+
 uniform int u_has_tex;
+uniform int u_has_lut;
+uniform int u_has_sdw;
+uniform int u_has_nml;
+uniform int u_has_ref;
+uniform int u_has_cheek;
+
 uniform vec3 u_base_color;
 uniform vec3 u_cam_pos;
+uniform vec3 u_light_dir;
+uniform vec3 u_light_tint;
+uniform vec3 u_rim_tint;
 uniform int u_is_outline;
 uniform int u_alpha_mode; // 0=opaque, 1=mask, 2=blend
-uniform int u_is_face_or_skin;
+uniform int u_mat_kind;   // 0=cloth, 1=skin, 2=face, 3=hair
 
 out vec4 fragColor;
 
+vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
+    vec3 mapN = texture(u_nml_tex, uv).xyz * 2.0 - 1.0;
+    mapN.xy *= 0.65;
+    vec3 dp1 = dFdx(pos);
+    vec3 dp2 = dFdy(pos);
+    vec2 duv1 = dFdx(uv);
+    vec2 duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-6);
+    mat3 TBN = mat3(T * invmax, B * invmax, N);
+    return normalize(TBN * mapN);
+}
+
 void main() {
+    vec4 baseS = vec4(u_base_color, 1.0);
+    if (u_has_tex == 1) {
+        baseS = texture(u_tex, v_uv);
+    }
+
+    // Surface-tinted anime outline (Starlit Season style: 36% of surface color instead of flat black!)
     if (u_is_outline == 1) {
-        fragColor = vec4(0.16, 0.12, 0.18, 1.0);
+        vec3 lineCol = (u_has_tex == 1) ? (baseS.rgb * 0.36) : vec3(0.24, 0.17, 0.22);
+        if (u_mat_kind == 1 || u_mat_kind == 2) {
+            lineCol = mix(lineCol, vec3(0.46, 0.28, 0.26), 0.45);
+        }
+        fragColor = vec4(clamp(lineCol, 0.05, 0.55), 1.0);
         return;
     }
 
     vec4 texCol = vec4(u_base_color, 1.0);
     if (u_has_tex == 1) {
-        vec4 s = texture(u_tex, v_uv);
         if (u_alpha_mode == 1) {
-            if (s.a < 0.33) discard;
-            texCol = vec4(s.rgb * u_base_color, 1.0);
+            if (baseS.a < 0.33) discard;
+            texCol = vec4(baseS.rgb * u_base_color, 1.0);
         } else if (u_alpha_mode == 2) {
-            if (s.a < 0.02) discard;
-            texCol = vec4(s.rgb * u_base_color, s.a);
+            if (baseS.a < 0.02) discard;
+            texCol = vec4(baseS.rgb * u_base_color, baseS.a);
         } else {
-            // Opaque UE4 Toon materials (e.g. face_eyebase, face_constant, cloth) pack specular masks in Alpha!
-            texCol = vec4(s.rgb * u_base_color, 1.0);
+            texCol = vec4(baseS.rgb * u_base_color, 1.0);
         }
     }
 
-    // Translucent eye highlights/brows/lashes stay crisp without dark shadow muddying
-    if (u_alpha_mode == 2 && u_is_face_or_skin == 1) {
+    // Translucent eye highlights / eyebrows / eyelashes stay crisp & vibrant
+    if (u_alpha_mode == 2 && u_mat_kind == 2) {
         fragColor = vec4(clamp(texCol.rgb, 0.0, 1.0), texCol.a);
         return;
     }
 
-    vec3 N = normalize(v_normal);
-    vec3 L = normalize(vec3(0.34, 0.68, 0.88));
-    vec3 V = normalize(u_cam_pos - v_world_pos);
-    float ndl = dot(N, L) * 0.5 + 0.5;
-    float lum = dot(texCol.rgb, vec3(0.299, 0.587, 0.114));
-
-    vec3 finalRgb;
-    if (u_is_face_or_skin == 1) {
-        // Flattering soft anime skin/face shading
-        float toon = mix(0.84, 0.99, smoothstep(0.30, 0.62, ndl));
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.6) * 0.045;
-        finalRgb = texCol.rgb * toon + vec3(1.0, 0.94, 0.96) * rim;
-    } else {
-        // Balanced cloth & hair cel shading that preserves pleats/folds even on pure white dresses
-        float toon = mix(0.64, 0.96, smoothstep(0.28, 0.70, ndl));
-        float rimFade = 1.0 - smoothstep(0.65, 0.95, lum);
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * 0.09 * rimFade;
-        finalRgb = texCol.rgb * toon + vec3(0.92, 0.88, 1.0) * rim;
+    // Starlit Season anime cheek blush on face_base
+    if (u_has_cheek == 1 && u_mat_kind == 2) {
+        float blush = texture(u_cheek_tex, v_uv).g * 0.42;
+        texCol.rgb = mix(texCol.rgb, vec3(1.0, 0.55, 0.56), clamp(blush, 0.0, 0.45));
     }
+
+    vec3 N = normalize(v_normal);
+    if (u_has_nml == 1 && u_mat_kind == 0) {
+        N = perturbNormal(N, v_world_pos, v_uv);
+    }
+    vec3 L = normalize(u_light_dir);
+    vec3 V = normalize(u_cam_pos - v_world_pos);
+    vec3 H = normalize(L + V);
+
+    // Half-Lambert base illumination
+    float rawNdl = dot(N, L) * 0.5 + 0.5;
+
+    // Artist-painted _sdw texture (A = baked fold/AO shadow, R = rim mask, G = emissive/sheen)
+    float sdwAO = 1.0;
+    float sdwRimMask = 0.65;
+    float sdwEmissive = 0.0;
+    if (u_has_sdw == 1) {
+        vec4 sdw = texture(u_sdw_tex, v_uv);
+        sdwAO = (sdw.a < 0.99) ? sdw.a : sdw.r;
+        sdwRimMask = clamp(sdw.r, 0.2, 1.0);
+        sdwEmissive = sdw.g;
+    }
+
+    float shadeCoord;
+    if (u_mat_kind == 2) {
+        // Soft flattering idol face shading (never muddy around nose/cheeks)
+        shadeCoord = clamp(smoothstep(0.24, 0.62, rawNdl) * mix(0.76, 1.0, sdwAO), 0.03, 0.98);
+    } else if (u_mat_kind == 1) {
+        // Anime skin cel shading with soft collarbone/under-chin AO
+        shadeCoord = clamp(smoothstep(0.28, 0.64, rawNdl) * mix(0.70, 1.0, sdwAO), 0.03, 0.98);
+    } else if (u_mat_kind == 3) {
+        // Anime hair 2-step cel ramp + strand shadow
+        shadeCoord = clamp(smoothstep(0.32, 0.66, rawNdl) * mix(0.58, 1.0, sdwAO), 0.03, 0.98);
+    } else {
+        // Stage costume crisp folds & pleats
+        shadeCoord = clamp(smoothstep(0.28, 0.68, rawNdl) * mix(0.54, 1.0, sdwAO), 0.03, 0.98);
+    }
+
+    // Chromatic Bandai Namco cel shadow LUT (v=0 is warm shadow tint, v=1 is lit white)
+    // Apply LUT with crisp 2-tone cel contrast so shadows have rich depth & color
+    vec3 celShade;
+    if (u_has_lut == 1) {
+        vec3 lutCol = texture(u_lut_tex, vec2(0.5, shadeCoord)).rgb;
+        if (u_mat_kind == 2) {
+            celShade = mix(lutCol * 0.94, vec3(1.01, 1.00, 0.99), smoothstep(0.18, 0.65, shadeCoord));
+        } else if (u_mat_kind == 1) {
+            celShade = mix(lutCol * 0.90, vec3(1.00, 0.99, 0.98), smoothstep(0.20, 0.65, shadeCoord));
+        } else if (u_mat_kind == 3) {
+            celShade = mix(lutCol * 0.80, vec3(1.03, 1.01, 1.01), smoothstep(0.25, 0.68, shadeCoord));
+        } else {
+            celShade = mix(lutCol * 0.78, vec3(1.00, 1.00, 1.00), smoothstep(0.22, 0.68, shadeCoord));
+        }
+    } else if (u_mat_kind == 1 || u_mat_kind == 2) {
+        celShade = mix(vec3(0.86, 0.69, 0.64), vec3(1.00, 0.99, 0.98), shadeCoord);
+    } else if (u_mat_kind == 3) {
+        celShade = mix(vec3(0.60, 0.50, 0.58), vec3(1.02, 1.00, 1.00), shadeCoord);
+    } else {
+        celShade = mix(vec3(0.64, 0.63, 0.72), vec3(1.00, 1.00, 1.00), shadeCoord);
+    }
+
+    vec3 litRgb = texCol.rgb * celShade * u_light_tint;
+
+    // Hair angel-ring specular (_hair_ref) & cloth satin/metallic highlight
+    if (u_mat_kind == 3) {
+        float specBand = pow(max(dot(N, H), 0.0), 26.0) * 0.14;
+        if (u_has_ref == 1) {
+            float elev = clamp(dot(N, V) * 0.16, -0.14, 0.14);
+            float hMask = texture(u_ref_tex, vec2(v_uv.x, clamp(v_uv.y + elev, 0.01, 0.99))).r;
+            litRgb += (texCol.rgb * 0.55 + vec3(0.22, 0.20, 0.26)) * hMask * 0.38;
+        }
+        litRgb += vec3(0.95, 0.90, 1.0) * specBand;
+    } else if (u_mat_kind == 0) {
+        float clothSpec = pow(max(dot(N, H), 0.0), 32.0) * 0.14 * sdwRimMask;
+        litRgb += vec3(1.0, 0.97, 0.94) * clothSpec;
+        if (sdwEmissive > 0.15) {
+            litRgb += texCol.rgb * sdwEmissive * 0.16;
+        }
+    }
+
+    // Crisp anime rim light (fades gently on pure white fabrics to prevent highlight clipping)
+    float lum = dot(texCol.rgb, vec3(0.299, 0.587, 0.114));
+    float rimFade = 1.0 - smoothstep(0.68, 0.95, lum);
+    float rimBase = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+    float rimStrength = (u_mat_kind == 2) ? 0.05 : ((u_mat_kind == 1) ? 0.08 : 0.14 * sdwRimMask * rimFade);
+    litRgb += u_rim_tint * rimBase * rimStrength;
+
+    // Preserve rich blacks & anime color vibrancy (NO lifted-black tone curve!)
+    vec3 finalRgb = clamp(litRgb, 0.0, 1.0);
+    float finalLum = dot(finalRgb, vec3(0.299, 0.587, 0.114));
+    finalRgb = mix(vec3(finalLum), finalRgb, 1.08);
 
     fragColor = vec4(clamp(finalRgb, 0.0, 1.0), texCol.a);
 }
@@ -131,19 +274,56 @@ LINE_VERT_SRC = """
 #version 330 core
 layout(location = 0) in vec3 a_pos;
 uniform mat4 u_vp;
+out vec3 v_pos;
 void main() {
+    v_pos = a_pos;
     gl_Position = u_vp * vec4(a_pos, 1.0);
 }
 """
 
 LINE_FRAG_SRC = """
 #version 330 core
+in vec3 v_pos;
 uniform vec4 u_color;
+uniform int u_is_shadow;
 out vec4 fragColor;
 void main() {
+    if (u_is_shadow == 1) {
+        float r = length(v_pos.xz) / 0.42;
+        float a = exp(-r * r * 3.2) * 0.46;
+        fragColor = vec4(0.03, 0.03, 0.07, a);
+        return;
+    }
     fragColor = u_color;
 }
 """
+
+LIGHTING_PRESETS: dict[str, dict[str, tuple[float, float, float]]] = {
+    "stage_warm": {
+        "dir": (0.36, 0.62, 0.86),
+        "tint": (1.03, 1.00, 0.99),
+        "rim": (1.00, 0.86, 0.98),
+        "bg_top": (0.11, 0.13, 0.22),
+        "bg_bot": (0.06, 0.07, 0.12),
+        "bg_glow": (0.72, 0.44, 0.68),
+    },
+    "studio_soft": {
+        "dir": (0.24, 0.52, 0.92),
+        "tint": (1.01, 1.01, 1.02),
+        "rim": (0.85, 0.94, 1.00),
+        "bg_top": (0.15, 0.18, 0.27),
+        "bg_bot": (0.09, 0.10, 0.16),
+        "bg_glow": (0.48, 0.64, 0.90),
+    },
+    "daylight": {
+        "dir": (0.48, 0.78, 0.72),
+        "tint": (1.04, 1.02, 0.97),
+        "rim": (1.00, 0.96, 0.88),
+        "bg_top": (0.18, 0.24, 0.36),
+        "bg_bot": (0.10, 0.13, 0.20),
+        "bg_glow": (0.78, 0.82, 0.95),
+    },
+}
 
 
 def _compile_program(vs_src: str, fs_src: str) -> int:
@@ -203,11 +383,6 @@ def _translation(tx: float, ty: float, tz: float) -> np.ndarray:
     m[1, 3] = ty
     m[2, 3] = tz
     return m
-
-
-def smoothstep_py(e0: float, e1: float, x: float) -> float:
-    t = max(0.0, min(1.0, (x - e0) / max(1e-6, e1 - e0)))
-    return t * t * (3.0 - 2.0 * t)
 
 
 def build_procedural_anime_head(cache_dir: Path | None = None) -> MeshPrimitiveData:
@@ -273,9 +448,13 @@ class _GpuPrimitive:
         ebo: int,
         index_count: int,
         tex_id: int,
+        lut_id: int,
+        sdw_id: int,
+        nml_id: int,
+        ref_id: int,
+        cheek_id: int,
         is_outline: bool,
-        is_skin: bool,
-        is_face: bool,
+        mat_kind: int,
         alpha_mode: str,
     ):
         self.vao = vao
@@ -283,14 +462,18 @@ class _GpuPrimitive:
         self.ebo = ebo
         self.index_count = index_count
         self.tex_id = tex_id
+        self.lut_id = lut_id
+        self.sdw_id = sdw_id
+        self.nml_id = nml_id
+        self.ref_id = ref_id
+        self.cheek_id = cheek_id
         self.is_outline = is_outline
-        self.is_skin = is_skin
-        self.is_face = is_face
+        self.mat_kind = mat_kind
         self.alpha_mode = alpha_mode
 
 
 class StarlitGLViewport(QOpenGLWidget):
-    """Real-time OpenGL 3.3 3D viewport rendering Starlit Season glTF idol face, hair & costume models."""
+    """Real-time OpenGL 3.3 3D viewport with Starlit Season LUT/NML/SDW/REF/Blush anime cel shader."""
 
     def __init__(self, parent=None) -> None:
         fmt = QSurfaceFormat()
@@ -303,20 +486,21 @@ class StarlitGLViewport(QOpenGLWidget):
         self.setFormat(fmt)
         self.setMinimumSize(420, 380)
 
-        # Camera state (front-angled flattering idol portrait framing)
-        self.yaw = 0.16
-        self.pitch = 0.05
-        self.dist = 2.25
+        # Camera state (flattering 3/4 idol portrait framing)
+        self.yaw = 0.18
+        self.pitch = 0.04
+        self.dist = 2.18
         self.target = np.array([0.0, 0.88, 0.0], dtype=np.float32)
-        self.focal_length = 50.0
+        self.focal_length = 52.0
 
-        # Live character parameters
+        # Live character & studio parameters
         self.glamor_scale = 1.15
         self.mass_scale = 1.20
         self.damping_scale = 0.75
         self.show_outline = True
         self.show_grid = True
-        self.skin_tint = (1.0, 0.985, 0.975)
+        self.lighting_preset = "stage_warm"
+        self.skin_tint = (1.0, 0.99, 0.98)
 
         # Spring physics state
         self._bounce_pos = 0.0
@@ -328,11 +512,15 @@ class StarlitGLViewport(QOpenGLWidget):
         self._tex_cache: dict[str, int] = {}
 
         self._prog = 0
+        self._bg_prog = 0
+        self._bg_vao = 0
         self._line_prog = 0
         self._grid_vao = 0
         self._grid_count = 0
         self._ring_vao = 0
         self._ring_count = 0
+        self._shadow_vao = 0
+        self._shadow_count = 0
         self._gl_ready = False
 
         self._last_mouse = QPoint()
@@ -342,21 +530,26 @@ class StarlitGLViewport(QOpenGLWidget):
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
 
+    def set_lighting_preset(self, preset_key: str) -> None:
+        if preset_key in LIGHTING_PRESETS:
+            self.lighting_preset = preset_key
+            self.update()
+
     def set_view_preset(self, mode: str) -> None:
         if mode == "full":
-            self.yaw, self.pitch, self.dist = 0.16, 0.05, 2.25
+            self.yaw, self.pitch, self.dist = 0.18, 0.04, 2.18
             self.target[:] = [0.0, 0.88, 0.0]
         elif mode == "upper":
-            self.yaw, self.pitch, self.dist = 0.14, 0.04, 1.08
+            self.yaw, self.pitch, self.dist = 0.15, 0.04, 1.02
             self.target[:] = [0.0, 1.24, 0.0]
         elif mode == "face":
-            self.yaw, self.pitch, self.dist = 0.08, 0.02, 0.56
+            self.yaw, self.pitch, self.dist = 0.08, 0.02, 0.54
             self.target[:] = [0.0, 1.46, 0.0]
         elif mode == "low":
-            self.yaw, self.pitch, self.dist = 0.28, -0.40, 1.85
+            self.yaw, self.pitch, self.dist = 0.28, -0.38, 1.82
             self.target[:] = [0.0, 0.84, 0.0]
         elif mode == "back":
-            self.yaw, self.pitch, self.dist = math.pi - 0.18, 0.06, 2.25
+            self.yaw, self.pitch, self.dist = math.pi - 0.18, 0.06, 2.18
             self.target[:] = [0.0, 0.88, 0.0]
         self.update()
 
@@ -371,7 +564,6 @@ class StarlitGLViewport(QOpenGLWidget):
         add_head_bridge: bool = True,
         cache_dir: Path | None = None,
     ) -> None:
-        """Upload body, real idol face, and hair aligned to the exact AO_Head skeleton anchor."""
         items: list[tuple[LoadedModel, tuple[float, float, float], bool]] = []
         head_anchor = (0.0, 1.37547, 0.0046)
 
@@ -388,11 +580,7 @@ class StarlitGLViewport(QOpenGLWidget):
             items.append((head_mdl, (0.0, 0.0, 0.0), False))
 
         if hair_model:
-            # SK_chr_*_hair is authored in Root_Head space -> attach directly to AO_Head (0.0, 1.37547, 0.0046)
-            if float(hair_model.bbox_max[1]) < 0.75:
-                hair_offset = head_anchor
-            else:
-                hair_offset = (0.0, 0.0, 0.0)
+            hair_offset = head_anchor if float(hair_model.bbox_max[1]) < 0.75 else (0.0, 0.0, 0.0)
             items.append((hair_model, hair_offset, False))
 
         self._pending_models = items
@@ -411,6 +599,8 @@ class StarlitGLViewport(QOpenGLWidget):
     def initializeGL(self) -> None:
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glEnable(GL.GL_MULTISAMPLE)
+        self._bg_prog = _compile_program(BG_VERT_SRC, BG_FRAG_SRC)
+        self._bg_vao = GL.glGenVertexArrays(1)
         self._prog = _compile_program(VERT_SHADER_SRC, FRAG_SHADER_SRC)
         self._line_prog = _compile_program(LINE_VERT_SRC, LINE_FRAG_SRC)
         self._build_floor_grid()
@@ -437,7 +627,7 @@ class StarlitGLViewport(QOpenGLWidget):
         steps = 64
         for i in range(steps + 1):
             a = (i / steps) * math.pi * 2.0
-            ring.append([math.cos(a) * 0.58, 0.003, math.sin(a) * 0.58])
+            ring.append([math.cos(a) * 0.56, 0.003, math.sin(a) * 0.56])
         rarr = np.array(ring, dtype=np.float32)
         self._ring_count = len(rarr)
         self._ring_vao = GL.glGenVertexArrays(1)
@@ -447,12 +637,27 @@ class StarlitGLViewport(QOpenGLWidget):
         GL.glBufferData(GL.GL_ARRAY_BUFFER, rarr.nbytes, rarr, GL.GL_STATIC_DRAW)
         GL.glEnableVertexAttribArray(0)
         GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, GL.GL_FALSE, 12, ctypes.c_void_p(0))
+
+        # Ground contact shadow disc (triangle fan)
+        disc = [[0.0, 0.0015, 0.0]]
+        for i in range(steps + 1):
+            a = (i / steps) * math.pi * 2.0
+            disc.append([math.cos(a) * 0.44, 0.0015, math.sin(a) * 0.44])
+        darr = np.array(disc, dtype=np.float32)
+        self._shadow_count = len(darr)
+        self._shadow_vao = GL.glGenVertexArrays(1)
+        svbo = GL.glGenBuffers(1)
+        GL.glBindVertexArray(self._shadow_vao)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, svbo)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, darr.nbytes, darr, GL.GL_STATIC_DRAW)
+        GL.glEnableVertexAttribArray(0)
+        GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, GL.GL_FALSE, 12, ctypes.c_void_p(0))
         GL.glBindVertexArray(0)
 
-    def _load_gl_texture(self, png_path: Path | None) -> int:
+    def _load_gl_texture(self, png_path: Path | None, clamp: bool = False) -> int:
         if not png_path or not png_path.exists():
             return 0
-        key = str(png_path.resolve())
+        key = f"{png_path.resolve()}:{'c' if clamp else 'r'}"
         if key in self._tex_cache:
             return self._tex_cache[key]
         img = Image.open(png_path).convert("RGBA")
@@ -461,8 +666,9 @@ class StarlitGLViewport(QOpenGLWidget):
         GL.glBindTexture(GL.GL_TEXTURE_2D, tex_id)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR_MIPMAP_LINEAR)
         GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_REPEAT)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_REPEAT)
+        wrap = GL.GL_CLAMP_TO_EDGE if clamp else GL.GL_REPEAT
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, wrap)
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, wrap)
         GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, img.width, img.height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, raw)
         GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
         self._tex_cache[key] = tex_id
@@ -480,7 +686,12 @@ class StarlitGLViewport(QOpenGLWidget):
         for mdl, offset, deform_chest in self._pending_models:
             gpu_prims: list[_GpuPrimitive] = []
             for prim in mdl.primitives:
-                interleaved = np.hstack([prim.positions, prim.normals, prim.uvs]).astype(np.float32)
+                ow = (
+                    prim.outline_weights.reshape(-1, 1).astype(np.float32)
+                    if prim.outline_weights is not None and len(prim.outline_weights) == len(prim.positions)
+                    else np.full((len(prim.positions), 1), 0.55, dtype=np.float32)
+                )
+                interleaved = np.hstack([prim.positions, prim.normals, prim.uvs, ow]).astype(np.float32)
                 vao = GL.glGenVertexArrays(1)
                 vbo = GL.glGenBuffers(1)
                 ebo = GL.glGenBuffers(1)
@@ -490,35 +701,54 @@ class StarlitGLViewport(QOpenGLWidget):
                 GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, ebo)
                 GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, prim.indices.nbytes, prim.indices, GL.GL_STATIC_DRAW)
 
-                stride = 8 * 4
+                stride = 9 * 4
                 GL.glEnableVertexAttribArray(0)
                 GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, GL.GL_FALSE, stride, ctypes.c_void_p(0))
                 GL.glEnableVertexAttribArray(1)
                 GL.glVertexAttribPointer(1, 3, GL.GL_FLOAT, GL.GL_FALSE, stride, ctypes.c_void_p(12))
                 GL.glEnableVertexAttribArray(2)
                 GL.glVertexAttribPointer(2, 2, GL.GL_FLOAT, GL.GL_FALSE, stride, ctypes.c_void_p(24))
+                GL.glEnableVertexAttribArray(3)
+                GL.glVertexAttribPointer(3, 1, GL.GL_FLOAT, GL.GL_FALSE, stride, ctypes.c_void_p(32))
 
-                tex_id = self._load_gl_texture(prim.texture_path)
+                mat_kind = 2 if prim.is_face else (1 if prim.is_skin else (3 if prim.is_hair else 0))
                 gpu_prims.append(
                     _GpuPrimitive(
-                        vao,
-                        vbo,
-                        ebo,
-                        len(prim.indices),
-                        tex_id,
-                        prim.is_outline,
-                        prim.is_skin,
-                        prim.is_face,
-                        prim.alpha_mode,
+                        vao=vao,
+                        vbo=vbo,
+                        ebo=ebo,
+                        index_count=len(prim.indices),
+                        tex_id=self._load_gl_texture(prim.texture_path),
+                        lut_id=self._load_gl_texture(prim.lut_texture_path, clamp=True),
+                        sdw_id=self._load_gl_texture(prim.sdw_texture_path),
+                        nml_id=self._load_gl_texture(prim.nml_texture_path),
+                        ref_id=self._load_gl_texture(prim.ref_texture_path),
+                        cheek_id=self._load_gl_texture(prim.cheek_texture_path),
+                        is_outline=prim.is_outline,
+                        mat_kind=mat_kind,
+                        alpha_mode=prim.alpha_mode,
                     )
                 )
             GL.glBindVertexArray(0)
             self._gpu_groups.append((gpu_prims, _translation(*offset), deform_chest))
 
     def paintGL(self) -> None:
-        GL.glClearColor(0.082, 0.094, 0.140, 1.0)
+        lp = LIGHTING_PRESETS.get(self.lighting_preset, LIGHTING_PRESETS["stage_warm"])
+
         GL.glDepthMask(GL.GL_TRUE)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+
+        # Pass 0: Starlit Stage Gradient Backdrop
+        GL.glDisable(GL.GL_DEPTH_TEST)
+        GL.glDisable(GL.GL_CULL_FACE)
+        GL.glDisable(GL.GL_BLEND)
+        GL.glUseProgram(self._bg_prog)
+        GL.glUniform3f(GL.glGetUniformLocation(self._bg_prog, "u_bg_top"), *lp["bg_top"])
+        GL.glUniform3f(GL.glGetUniformLocation(self._bg_prog, "u_bg_bot"), *lp["bg_bot"])
+        GL.glUniform3f(GL.glGetUniformLocation(self._bg_prog, "u_bg_glow"), *lp["bg_glow"])
+        GL.glBindVertexArray(self._bg_vao)
+        GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+        GL.glEnable(GL.GL_DEPTH_TEST)
 
         w = max(1, self.width())
         h = max(1, self.height())
@@ -537,19 +767,34 @@ class StarlitGLViewport(QOpenGLWidget):
         view = _look_at(eye, self.target, np.array([0.0, 1.0, 0.0], dtype=np.float32))
         vp = proj @ view
 
+        # Floor grid & soft ground contact shadow
+        GL.glUseProgram(self._line_prog)
+        loc_vp = GL.glGetUniformLocation(self._line_prog, "u_vp")
+        loc_col = GL.glGetUniformLocation(self._line_prog, "u_color")
+        loc_shd = GL.glGetUniformLocation(self._line_prog, "u_is_shadow")
+        GL.glUniformMatrix4fv(loc_vp, 1, GL.GL_TRUE, vp)
+
         if self.show_grid:
-            GL.glDisable(GL.GL_BLEND)
-            GL.glUseProgram(self._line_prog)
-            loc_vp = GL.glGetUniformLocation(self._line_prog, "u_vp")
-            loc_col = GL.glGetUniformLocation(self._line_prog, "u_color")
-            GL.glUniformMatrix4fv(loc_vp, 1, GL.GL_TRUE, vp)
-            GL.glUniform4f(loc_col, 0.35, 0.42, 0.62, 0.35)
+            GL.glUniform1i(loc_shd, 0)
+            GL.glEnable(GL.GL_BLEND)
+            GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+            GL.glUniform4f(loc_col, 0.42, 0.50, 0.72, 0.25)
             GL.glBindVertexArray(self._grid_vao)
             GL.glDrawArrays(GL.GL_LINES, 0, self._grid_count)
-            GL.glUniform4f(loc_col, 1.0, 0.44, 0.65, 0.85)
+            GL.glUniform4f(loc_col, 1.0, 0.50, 0.72, 0.72)
             GL.glBindVertexArray(self._ring_vao)
             GL.glDrawArrays(GL.GL_LINE_STRIP, 0, self._ring_count)
 
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glDepthMask(GL.GL_FALSE)
+        GL.glUniform1i(loc_shd, 1)
+        GL.glBindVertexArray(self._shadow_vao)
+        GL.glDrawArrays(GL.GL_TRIANGLE_FAN, 0, self._shadow_count)
+        GL.glDepthMask(GL.GL_TRUE)
+        GL.glDisable(GL.GL_BLEND)
+
+        # Character Shader Uniforms
         GL.glUseProgram(self._prog)
         u_mvp = GL.glGetUniformLocation(self._prog, "u_mvp")
         u_model = GL.glGetUniformLocation(self._prog, "u_model")
@@ -557,30 +802,57 @@ class StarlitGLViewport(QOpenGLWidget):
         u_bounce = GL.glGetUniformLocation(self._prog, "u_bounce")
         u_def = GL.glGetUniformLocation(self._prog, "u_deform_chest")
         u_push = GL.glGetUniformLocation(self._prog, "u_outline_push")
-        u_has_tex = GL.glGetUniformLocation(self._prog, "u_has_tex")
         u_base_col = GL.glGetUniformLocation(self._prog, "u_base_color")
         u_cam = GL.glGetUniformLocation(self._prog, "u_cam_pos")
         u_is_out = GL.glGetUniformLocation(self._prog, "u_is_outline")
         u_amode = GL.glGetUniformLocation(self._prog, "u_alpha_mode")
-        u_fs = GL.glGetUniformLocation(self._prog, "u_is_face_or_skin")
+        u_mkind = GL.glGetUniformLocation(self._prog, "u_mat_kind")
+
+        GL.glUniform1i(GL.glGetUniformLocation(self._prog, "u_tex"), 0)
+        GL.glUniform1i(GL.glGetUniformLocation(self._prog, "u_lut_tex"), 1)
+        GL.glUniform1i(GL.glGetUniformLocation(self._prog, "u_sdw_tex"), 2)
+        GL.glUniform1i(GL.glGetUniformLocation(self._prog, "u_nml_tex"), 3)
+        GL.glUniform1i(GL.glGetUniformLocation(self._prog, "u_ref_tex"), 4)
+        GL.glUniform1i(GL.glGetUniformLocation(self._prog, "u_cheek_tex"), 5)
+
+        u_has_tex = GL.glGetUniformLocation(self._prog, "u_has_tex")
+        u_has_lut = GL.glGetUniformLocation(self._prog, "u_has_lut")
+        u_has_sdw = GL.glGetUniformLocation(self._prog, "u_has_sdw")
+        u_has_nml = GL.glGetUniformLocation(self._prog, "u_has_nml")
+        u_has_ref = GL.glGetUniformLocation(self._prog, "u_has_ref")
+        u_has_chk = GL.glGetUniformLocation(self._prog, "u_has_cheek")
 
         GL.glUniform1f(u_glamor, float(self.glamor_scale))
         GL.glUniform1f(u_bounce, float(self._bounce_pos))
         GL.glUniform3f(u_cam, float(eye[0]), float(eye[1]), float(eye[2]))
+        GL.glUniform3f(GL.glGetUniformLocation(self._prog, "u_light_dir"), *lp["dir"])
+        GL.glUniform3f(GL.glGetUniformLocation(self._prog, "u_light_tint"), *lp["tint"])
+        GL.glUniform3f(GL.glGetUniformLocation(self._prog, "u_rim_tint"), *lp["rim"])
+
+        def _bind_tex(unit: int, tex_id: int, flag_loc: int) -> None:
+            if tex_id:
+                GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
+                GL.glBindTexture(GL.GL_TEXTURE_2D, tex_id)
+                GL.glUniform1i(flag_loc, 1)
+            else:
+                GL.glUniform1i(flag_loc, 0)
 
         def _draw_prim(gp: _GpuPrimitive) -> None:
-            GL.glUniform1i(u_fs, 1 if (gp.is_face or gp.is_skin) else 0)
+            GL.glUniform1i(u_mkind, gp.mat_kind)
+            _bind_tex(0, gp.tex_id, u_has_tex)
+            _bind_tex(1, gp.lut_id, u_has_lut)
+            _bind_tex(2, gp.sdw_id, u_has_sdw)
+            _bind_tex(3, gp.nml_id, u_has_nml)
+            _bind_tex(4, gp.ref_id, u_has_ref)
+            _bind_tex(5, gp.cheek_id, u_has_chk)
+
             if gp.tex_id:
-                GL.glActiveTexture(GL.GL_TEXTURE0)
-                GL.glBindTexture(GL.GL_TEXTURE_2D, gp.tex_id)
-                GL.glUniform1i(u_has_tex, 1)
-                if gp.is_skin:
+                if gp.mat_kind == 1:
                     GL.glUniform3f(u_base_col, *self.skin_tint)
                 else:
                     GL.glUniform3f(u_base_col, 1.0, 1.0, 1.0)
             else:
-                GL.glUniform1i(u_has_tex, 0)
-                if gp.is_skin or gp.is_face:
+                if gp.mat_kind in (1, 2):
                     GL.glUniform3f(u_base_col, 0.99 * self.skin_tint[0], 0.89 * self.skin_tint[1], 0.83 * self.skin_tint[2])
                 else:
                     GL.glUniform3f(u_base_col, 0.78, 0.82, 0.92)
@@ -604,7 +876,7 @@ class StarlitGLViewport(QOpenGLWidget):
                 GL.glUniform1i(u_amode, 1 if gp.alpha_mode == "mask" else 0)
                 _draw_prim(gp)
 
-        # Pass 2: Inverted-Hull Cel Outlines
+        # Pass 2: Surface-Tinted Delicate Cel Outlines (scaled by COLOR_0.a)
         if self.show_outline:
             GL.glEnable(GL.GL_CULL_FACE)
             GL.glCullFace(GL.GL_FRONT)
@@ -616,12 +888,14 @@ class StarlitGLViewport(QOpenGLWidget):
                 for gp in prims:
                     if not gp.is_outline:
                         continue
-                    GL.glUniform1f(u_push, 0.0008 if gp.is_face else 0.0014)
+                    GL.glUniform1i(u_mkind, gp.mat_kind)
+                    _bind_tex(0, gp.tex_id, u_has_tex)
+                    GL.glUniform1f(u_push, 0.0010 if gp.mat_kind == 2 else 0.0017)
                     GL.glBindVertexArray(gp.vao)
                     GL.glDrawElements(GL.GL_TRIANGLES, gp.index_count, GL.GL_UNSIGNED_INT, ctypes.c_void_p(0))
             GL.glDisable(GL.GL_CULL_FACE)
 
-        # Pass 3: Translucent anime eye layers (eyebrow, eyeshadow, iris specular, eyelens highlights)
+        # Pass 3: Translucent anime eye highlights / brows / semi-translucent cloth
         GL.glEnable(GL.GL_BLEND)
         GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glDepthMask(GL.GL_FALSE)
@@ -641,6 +915,7 @@ class StarlitGLViewport(QOpenGLWidget):
         GL.glDepthMask(GL.GL_TRUE)
         GL.glDepthFunc(GL.GL_LESS)
         GL.glDisable(GL.GL_BLEND)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindVertexArray(0)
 
     def _tick(self) -> None:
