@@ -11,6 +11,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from tools.ue4_mod_cli.asset_db import (
+    create_costume_mod_scaffold,
+    enrich_catalog_with_mods,
+)
 from tools.ue4_mod_cli.mod_catalog import (
     organize_mods_by_category,
     scan_mods_dir,
@@ -94,6 +98,10 @@ def make_handler(state: ToolboxState):
                 elif self.path == "/api/organize/preview":
                     state.reload()
                     self._send_json(organize_mods_by_category(state.mods_dir, apply=False))
+                elif self.path == "/api/assets":
+                    state.reload()
+                    mods_data = scan_mods_dir(state.mods_dir) if state.cfg.get("game", {}).get("mods_dir") else None
+                    self._send_json(enrich_catalog_with_mods(mods_data))
                 else:
                     self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
             except Exception as exc:
@@ -124,6 +132,11 @@ def make_handler(state: ToolboxState):
                     out_path = out_dir / f"{safe_name}.json"
                     out_path.write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
                     self._send_json({"status": "ok", "saved_path": str(out_path)})
+                elif self.path == "/api/scaffold/costume":
+                    costume_id = str(body["costume_id"])
+                    mod_name = str(body.get("mod_name") or f"Custom_{costume_id}")
+                    res = create_costume_mod_scaffold(state.work_dir, mod_name, costume_id)
+                    self._send_json({"status": "ok", **res})
                 else:
                     self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
             except Exception as exc:

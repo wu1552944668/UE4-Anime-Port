@@ -13,6 +13,11 @@ from tools.blender_ue4_helpers.starlit_preflight import (
     MeshContractInput,
     evaluate_starlit_contract,
 )
+from tools.ue4_mod_cli.asset_db import (
+    costume_ue4_folder,
+    create_costume_mod_scaffold,
+    enrich_catalog_with_mods,
+)
 from tools.ue4_mod_cli.mod_catalog import (
     organize_mods_by_category,
     scan_mods_dir,
@@ -222,6 +227,25 @@ class TestModCatalogAndOrganizer(unittest.TestCase):
             self.assertTrue((mods / "01_Camera" / "z_cam.pak").exists())
             self.assertTrue((mods / "01_Camera" / "z_cam.sig").exists())
             self.assertTrue((mods / "02_Body_Skin" / "body_edit.pak").exists())
+
+
+class TestAssetDatabaseAndScaffold(unittest.TestCase):
+    def test_catalog_enrichment_and_scaffold(self) -> None:
+        self.assertEqual(costume_ue4_folder("cos019A"), "chr_body_cos019")
+        self.assertEqual(costume_ue4_folder("priv_001_chr0101_a_01"), "chr_body_priv001_chr0101")
+
+        enriched = enrich_catalog_with_mods({"mods": [{"rel_path": "cos019_test.pak", "asset_keys": ["SK_chr_body_cos019_a_01"]}]})
+        self.assertEqual(enriched["counts"]["idols"], 35)
+        self.assertEqual(enriched["counts"]["costumes"], 108)
+        self.assertEqual(enriched["counts"]["songs"], 29)
+        cos019 = next(c for c in enriched["costumes"] if c["id"].lower().startswith("cos019"))
+        self.assertIn("cos019_test.pak", cos019["matched_mods"])
+
+        with tempfile.TemporaryDirectory() as td:
+            res = create_costume_mod_scaffold(Path(td), "MyNewDress", "cos019A")
+            self.assertTrue(Path(res["mesh_dir"]).exists())
+            self.assertTrue(Path(res["texture_dir"]).exists())
+            self.assertTrue((Path(res["staging_root"]) / "scaffold_manifest.json").exists())
 
 
 if __name__ == "__main__":

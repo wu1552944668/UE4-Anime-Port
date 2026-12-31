@@ -98,7 +98,8 @@
 <div class="tabs">
   <button class="tab active" data-tab="catalog">1. Mod 分类总览 & 开关</button>
   <button class="tab" data-tab="conflicts">2. 冲突诊断 & 一键去重</button>
-  <button class="tab" data-tab="studio">3. 参数调节工坊 (合并方案)</button>
+  <button class="tab" data-tab="studio">3. 直观参数工坊 (Maker 风格)</button>
+  <button class="tab" data-tab="library">4. 服装 / 偶像 / 歌曲资产库</button>
 </div>
 
 <main>
@@ -143,8 +144,15 @@
       <div class="card">
         <h3 style="margin-top:0;">参数滑块（生成统一合并补丁）</h3>
         <p style="font-size:12px; color:var(--muted);">
-          把零散的镜头、胸部物理、体型 Mod 合并成一份可控的 JSON 参数方案，配合 <code>UAssetGUI + repak</code> 编译为单一 <code>zz_UE4AnimePort_CustomParams.pak</code>。
+          像恋活 Maker 一样直观套用预设或拖动滑块，把零散的镜头、胸部物理、体型 Mod 合并成单一 <code>zz_UE4AnimePort_CustomParams.pak</code>。
         </p>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+          <button onclick="applyQuickPreset('low_angle')">预设：低角度自由视角</button>
+          <button onclick="applyQuickPreset('soft_physics')">预设：柔和增强物理</button>
+          <button onclick="applyQuickPreset('petite')">预设：娇小体型 (0.90x)</button>
+          <button onclick="applyQuickPreset('vanilla')">恢复原版默认</button>
+        </div>
 
         <div class="slider-row">
           <label><span>方案名称</span></label>
@@ -198,13 +206,30 @@
       </div>
     </div>
   </section>
+
+  <!-- TAB 4: ASSET & COSTUME LIBRARY -->
+  <section id="tab-library" class="hidden">
+    <div class="toolbar">
+      <input type="text" id="assetSearchInput" placeholder="搜索偶像名 / 服装名 / cos019 / chr0105 / 歌曲..." style="min-width:320px;" />
+      <button class="cat-btn active" id="libBtnCostumes" onclick="setLibView('costumes')">服装库 (108)</button>
+      <button class="cat-btn" id="libBtnIdols" onclick="setLibView('idols')">偶像库 (35)</button>
+      <button class="cat-btn" id="libBtnSongs" onclick="setLibView('songs')">歌曲库 (29)</button>
+    </div>
+    <div id="scaffoldResultBox" class="card hidden"></div>
+    <table>
+      <thead id="libTableHead"></thead>
+      <tbody id="libTableBody"></tbody>
+    </table>
+  </section>
 </main>
 
 <div id="toast" class="toast hidden"></div>
 
 <script>
 let catalogData = null;
+let assetDbData = null;
 let selectedCategory = 'ALL';
+let libView = 'costumes';
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -226,9 +251,10 @@ document.querySelectorAll('.tab').forEach(btn => {
     document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     const t = btn.dataset.tab;
-    ['catalog', 'conflicts', 'studio'].forEach(id => {
+    ['catalog', 'conflicts', 'studio', 'library'].forEach(id => {
       document.getElementById('tab-' + id).classList.toggle('hidden', id !== t);
     });
+    if (t === 'library' && !assetDbData) loadAssetDb();
   });
 });
 
@@ -453,6 +479,114 @@ async function savePresetSpec() {
   if (data.error) { toast('保存失败: ' + data.error); return; }
   toast('已保存参数方案: ' + data.saved_path);
 }
+
+function applyQuickPreset(kind) {
+  if (kind === 'low_angle') {
+    document.getElementById('s_minPitch').value = -85;
+    document.getElementById('s_maxPitch').value = 85;
+    document.getElementById('s_minHeight').value = 5;
+    document.getElementById('s_maxDist').value = 2.0;
+    toast('已套用：低角度自由视角预设');
+  } else if (kind === 'soft_physics') {
+    document.getElementById('s_stiff').value = 0.65;
+    document.getElementById('s_damp').value = 0.60;
+    toast('已套用：柔和增强物理预设');
+  } else if (kind === 'petite') {
+    document.getElementById('s_height').value = 0.90;
+    toast('已套用：娇小体型预设');
+  } else {
+    document.getElementById('s_minPitch').value = -45;
+    document.getElementById('s_maxPitch').value = 45;
+    document.getElementById('s_minHeight').value = 40;
+    document.getElementById('s_maxDist').value = 1.0;
+    document.getElementById('s_stiff').value = 1.00;
+    document.getElementById('s_damp').value = 1.00;
+    document.getElementById('s_height').value = 1.00;
+    toast('已恢复原版默认参数');
+  }
+  buildPresetSpec();
+}
+
+async function loadAssetDb() {
+  const res = await fetch('/api/assets');
+  assetDbData = await res.json();
+  document.getElementById('libBtnCostumes').textContent = `服装库 (${assetDbData.counts.costumes})`;
+  document.getElementById('libBtnIdols').textContent = `偶像库 (${assetDbData.counts.idols})`;
+  document.getElementById('libBtnSongs').textContent = `歌曲库 (${assetDbData.counts.songs})`;
+  renderAssetLib();
+}
+
+function setLibView(v) {
+  libView = v;
+  ['costumes', 'idols', 'songs'].forEach(k => {
+    const id = 'libBtn' + k.charAt(0).toUpperCase() + k.slice(1);
+    document.getElementById(id).classList.toggle('active', k === v);
+  });
+  renderAssetLib();
+}
+
+function renderAssetLib() {
+  if (!assetDbData) return;
+  const q = document.getElementById('assetSearchInput').value.trim().toLowerCase();
+  const thead = document.getElementById('libTableHead');
+  const tbody = document.getElementById('libTableBody');
+
+  if (libView === 'costumes') {
+    thead.innerHTML = '<tr><th style="width:160px;">服装 ID</th><th>日文 / 英文名</th><th>UE4 资产目录</th><th>已安装冲突/关联 Mod</th><th style="width:150px;">操作</th></tr>';
+    const items = assetDbData.costumes.filter(c => !q || (c.id + ' ' + c.name_jp + ' ' + c.name_en + ' ' + c.ue4_folder).toLowerCase().includes(q));
+    tbody.innerHTML = items.map(c => `
+      <tr>
+        <td><code>${c.id}</code><br><span class="badge">${c.kind === 'private' ? '私服' : '演出服'}</span></td>
+        <td><strong>${c.name_jp}</strong><div style="font-size:12px; color:var(--muted);">${c.name_en}</div>${c.beginner_warning ? `<div style="font-size:11px; color:var(--warn); margin-top:4px;">⚠ ${c.beginner_warning}</div>` : ''}</td>
+        <td><code style="font-size:11px;">${c.ue4_content_path}</code></td>
+        <td>${c.matched_mods.length ? c.matched_mods.slice(0,3).map(m => `<span class="badge conflict" style="margin:2px;">${m}</span>`).join('') + (c.matched_mods.length > 3 ? `<span class="badge">+${c.matched_mods.length - 3}</span>` : '') : '<span class="badge ok">空闲槽位</span>'}</td>
+        <td><button class="primary" style="padding:5px 10px; font-size:12px;" onclick="createCostumeScaffold('${c.id}')">新建此槽位脚手架</button></td>
+      </tr>
+    `).join('');
+  } else if (libView === 'idols') {
+    thead.innerHTML = '<tr><th style="width:110px;">偶像 ID</th><th>姓名（日 / 英）</th><th style="width:150px;">所属企划</th><th>UE4 发型与服装表路径</th><th>关联 Mod</th></tr>';
+    const items = assetDbData.idols.filter(i => !q || (i.id + ' ' + i.name_jp + ' ' + i.name_en + ' ' + i.group).toLowerCase().includes(q));
+    tbody.innerHTML = items.map(i => `
+      <tr>
+        <td><code>${i.id}</code></td>
+        <td><strong>${i.name_jp}</strong><div style="font-size:12px; color:var(--muted);">${i.name_en}</div></td>
+        <td><span class="badge">${i.group}</span></td>
+        <td><code style="font-size:11px;">${i.ue4_hair_path}</code><br><code style="font-size:11px; color:var(--muted);">${i.ue4_costume_table}</code></td>
+        <td>${i.matched_mods.length ? i.matched_mods.slice(0,3).map(m => `<span class="badge" style="margin:2px;">${m}</span>`).join('') : '<span class="badge">无</span>'}</td>
+      </tr>
+    `).join('');
+  } else {
+    thead.innerHTML = '<tr><th style="width:110px;">歌曲 ID</th><th>曲名（日文）</th><th>曲名（罗马音/英文）</th><th>备注</th></tr>';
+    const items = assetDbData.songs.filter(s => !q || (s.id + ' ' + s.title_jp + ' ' + s.title_en).toLowerCase().includes(q));
+    tbody.innerHTML = items.map(s => `
+      <tr><td><code>${s.id}</code></td><td><strong>${s.title_jp}</strong></td><td>${s.title_en}</td><td>${s.note}</td></tr>
+    `).join('');
+  }
+}
+
+async function createCostumeScaffold(costumeId) {
+  const modName = prompt(`为槽位 ${costumeId} 输入新服装 Mod 名称（英文/数字/下划线）:`, `Custom_${costumeId}`);
+  if (!modName) return;
+  const res = await fetch('/api/scaffold/costume', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ costume_id: costumeId, mod_name: modName })
+  });
+  const data = await res.json();
+  if (data.error) { toast('创建失败: ' + data.error); return; }
+  const box = document.getElementById('scaffoldResultBox');
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:var(--ok);">已创建新服装 Mod 脚手架：${data.mod_name} (${data.costume_id})</strong>
+      <button onclick="this.parentElement.parentElement.classList.add('hidden')">关闭</button>
+    </div>
+    <div style="font-size:12px; margin-top:8px;">目录：<code>${data.staging_root}</code></div>
+    <pre style="margin-top:8px;">${data.rules.join('\n')}</pre>
+  `;
+  toast(`已创建脚手架: ${data.mod_name}`);
+}
+
+document.getElementById('assetSearchInput').addEventListener('input', renderAssetLib);
 
 function resetSliders() {
   document.getElementById('s_minPitch').value = -75;

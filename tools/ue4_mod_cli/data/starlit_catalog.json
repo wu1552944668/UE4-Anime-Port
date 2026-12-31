@@ -1,0 +1,1082 @@
+{
+  "game": "THE IDOLM@STER STARLIT SEASON",
+  "ue_version": "4.24",
+  "counts": {
+    "idols": 35,
+    "costumes": 108,
+    "songs": 29
+  },
+  "idols": [
+    {
+      "id": "chr0101",
+      "name_jp": "天海春香",
+      "name_en": "Haruka Amami",
+      "group": "765 All Stars",
+      "npc_id": "chr1000"
+    },
+    {
+      "id": "chr0102",
+      "name_jp": "星井美希",
+      "name_en": "Miki Hoshii",
+      "group": "765 All Stars",
+      "npc_id": "chr1001"
+    },
+    {
+      "id": "chr0103",
+      "name_jp": "如月千早",
+      "name_en": "Chihaya Kisaragi",
+      "group": "765 All Stars",
+      "npc_id": "chr1002"
+    },
+    {
+      "id": "chr0104",
+      "name_jp": "高槻やよい",
+      "name_en": "Yayoi Takatsuki",
+      "group": "765 All Stars",
+      "npc_id": "chr1003"
+    },
+    {
+      "id": "chr0105",
+      "name_jp": "萩原雪歩",
+      "name_en": "Yukiho Hagiwara",
+      "group": "765 All Stars",
+      "npc_id": "chr1004"
+    },
+    {
+      "id": "chr0106",
+      "name_jp": "菊地 真",
+      "name_en": "Makoto Kikuchi",
+      "group": "765 All Stars",
+      "npc_id": "chr1101"
+    },
+    {
+      "id": "chr0107",
+      "name_jp": "双海亜美",
+      "name_en": "Mami Futami",
+      "group": "765 All Stars",
+      "npc_id": "chr1102"
+    },
+    {
+      "id": "chr0108",
+      "name_jp": "四条貴音",
+      "name_en": "Takane Shijou",
+      "group": "765 All Stars",
+      "npc_id": "chr1103"
+    },
+    {
+      "id": "chr0109",
+      "name_jp": "我那覇響",
+      "name_en": "Hibiki Ganaha",
+      "group": "765 All Stars",
+      "npc_id": "chr1104"
+    },
+    {
+      "id": "chr0110",
+      "name_jp": "水瀬伊織",
+      "name_en": "Iori Minase",
+      "group": "765 All Stars",
+      "npc_id": "chr1202"
+    },
+    {
+      "id": "chr0111",
+      "name_jp": "双海亜美",
+      "name_en": "Ami Futami",
+      "group": "765 All Stars",
+      "npc_id": "chr1206"
+    },
+    {
+      "id": "chr0112",
+      "name_jp": "三浦あずさ",
+      "name_en": "Azusa Miura",
+      "group": "765 All Stars",
+      "npc_id": "chr1207"
+    },
+    {
+      "id": "chr0113",
+      "name_jp": "秋月律子",
+      "name_en": "Ritsuko Akizuki",
+      "group": "765 All Stars",
+      "npc_id": "chr1208"
+    },
+    {
+      "id": "chr0201",
+      "name_jp": "神崎蘭子",
+      "name_en": "Ranko Kanzaki",
+      "group": "Cinderella Girls",
+      "npc_id": "chr1209"
+    },
+    {
+      "id": "chr0202",
+      "name_jp": "双葉杏",
+      "name_en": "Anzu Futaba",
+      "group": "Cinderella Girls",
+      "npc_id": "chr1210"
+    },
+    {
+      "id": "chr0203",
+      "name_jp": "城ヶ崎美嘉",
+      "name_en": "Mika Jougasaki",
+      "group": "Cinderella Girls",
+      "npc_id": "chr1211"
+    },
+    {
+      "id": "chr0204",
+      "name_jp": "諸星きらり",
+      "name_en": "Kirari Moroboshi",
+      "group": "Cinderella Girls",
+      "npc_id": "chr1213"
+    },
+    {
+      "id": "chr0205",
+      "name_jp": "安部菜々",
+      "name_en": "Nana Abe",
+      "group": "Cinderella Girls",
+      "npc_id": "chr1214"
+    },
+    {
+      "id": "chr0206",
+      "name_jp": "高垣楓",
+      "name_en": "Kaede Takagaki",
+      "group": "Cinderella Girls",
+      "npc_id": "chr1215"
+    },
+    {
+      "id": "chr0301",
+      "name_jp": "春日未来",
+      "name_en": "Mirai Kasuga",
+      "group": "Million Live!",
+      "npc_id": "chr1216"
+    },
+    {
+      "id": "chr0302",
+      "name_jp": "最上静香",
+      "name_en": "Shizuka Mogami",
+      "group": "Million Live!",
+      "npc_id": "chr1217"
+    },
+    {
+      "id": "chr0303",
+      "name_jp": "伊吹翼",
+      "name_en": "Tsubasa Ibuki",
+      "group": "Million Live!",
+      "npc_id": "chr1218"
+    },
+    {
+      "id": "chr0304",
+      "name_jp": "白石紬",
+      "name_en": "Tsumugi Shiraishi",
+      "group": "Million Live!",
+      "npc_id": "chr1219"
+    },
+    {
+      "id": "chr0305",
+      "name_jp": "桜守歌織",
+      "name_en": "Kaori Sakuramori",
+      "group": "Million Live!",
+      "npc_id": "chr7777"
+    },
+    {
+      "id": "chr0306",
+      "name_jp": "田中琴葉",
+      "name_en": "Kotoha Tanaka",
+      "group": "Million Live!",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0401",
+      "name_jp": "大崎甜花",
+      "name_en": "Tenka Osaki",
+      "group": "Shiny Colors",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0402",
+      "name_jp": "白瀬咲耶",
+      "name_en": "Sakuya Shirase",
+      "group": "Shiny Colors",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0403",
+      "name_jp": "小宮果穂",
+      "name_en": "Kaho Komiya",
+      "group": "Shiny Colors",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0404",
+      "name_jp": "大崎甘奈",
+      "name_en": "Amana Osaki",
+      "group": "Shiny Colors",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0405",
+      "name_jp": "杜野凛世",
+      "name_en": "Rinze Morino",
+      "group": "Shiny Colors",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0406",
+      "name_jp": "田中摩美々",
+      "name_en": "Mamimi Tanaka",
+      "group": "Shiny Colors",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0501",
+      "name_jp": "玲音",
+      "name_en": "Leon",
+      "group": "961 Pro",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0502",
+      "name_jp": "詩花",
+      "name_en": "Shika",
+      "group": "961 Pro",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0601",
+      "name_jp": "奧空心白",
+      "name_en": "Kohaku Okuzora",
+      "group": "765 All Stars?",
+      "npc_id": ""
+    },
+    {
+      "id": "chr0602",
+      "name_jp": "亜夜",
+      "name_en": "Aya",
+      "group": "961 Pro",
+      "npc_id": ""
+    }
+  ],
+  "costumes": [
+    {
+      "id": "priv_001_chr0101_a_01",
+      "name_jp": "天海春香私服",
+      "name_en": "Haruka Amami Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0102_a_01",
+      "name_jp": "星井美希私服",
+      "name_en": "Miki Hoshii Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0103_a_01",
+      "name_jp": "如月千早私服",
+      "name_en": "Chihaya Kisaragi Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0104_a_01",
+      "name_jp": "高槻やよい私服",
+      "name_en": "Yayoi Takatsuki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0105_a_01",
+      "name_jp": "萩原雪歩私服",
+      "name_en": "Yukiho Hagiwara Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0106_a_01",
+      "name_jp": "菊地真私服",
+      "name_en": "Makoto Kikuchi Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0107_a_01",
+      "name_jp": "双海真美私服",
+      "name_en": "Mami Futami Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0108_a_01",
+      "name_jp": "四条貴音私服",
+      "name_en": "Takane Shijou Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0109_a_01",
+      "name_jp": "我那覇響私服",
+      "name_en": "Hibiki Ganaha Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0110_a_01",
+      "name_jp": "水瀬伊織私服",
+      "name_en": "Iori Minase Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0111_a_01",
+      "name_jp": "双海亜美私服",
+      "name_en": "Ami Futami Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0112_a_01",
+      "name_jp": "三浦あずさ私服",
+      "name_en": "Azusa Miura Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0113_a_01",
+      "name_jp": "秋月律子私服",
+      "name_en": "Ritsuko Akizuki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0201_a_01",
+      "name_jp": "神崎蘭子私服",
+      "name_en": "Ranko Kanzaki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_a_01",
+      "name_jp": "双葉杏私服",
+      "name_en": "Anzu Futaba Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0203_a_01",
+      "name_jp": "城ケ崎美嘉私服",
+      "name_en": "Mika Jougasaki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0204_a_01",
+      "name_jp": "諸星きらり私服",
+      "name_en": "Kiraki Moroboshi Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0205_a_01",
+      "name_jp": "安部菜々私服",
+      "name_en": "Nana Abe Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0206_a_01",
+      "name_jp": "高垣楓私服",
+      "name_en": "Kaede Takagaki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0301_a_01",
+      "name_jp": "春日未来私服",
+      "name_en": "Mirai Kasuga Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0302_a_01",
+      "name_jp": "最上静香私服",
+      "name_en": "Shizuka Mogami Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0303_a_01",
+      "name_jp": "伊吹翼私服",
+      "name_en": "Tsubasa Ibuki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0304_a_01",
+      "name_jp": "白石紬私服",
+      "name_en": "Tsumugi Shiraishi Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0305_a_01",
+      "name_jp": "桜守歌織私服",
+      "name_en": "Kaori Sakuramori Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0306_a_01",
+      "name_jp": "田中琴葉私服",
+      "name_en": "Kotoha Tanaka Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0401_a_01",
+      "name_jp": "大崎甜花私服",
+      "name_en": "Tenka Osaki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0402_a_01",
+      "name_jp": "白瀬咲耶私服",
+      "name_en": "Sakuya Shirase Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0403_a_01",
+      "name_jp": "小宮果穂私服",
+      "name_en": "Kaho Komiya Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0404_a_01",
+      "name_jp": "大崎甜花私服",
+      "name_en": "Amana Osaki Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0405_a_01",
+      "name_jp": "杜野凛世私服",
+      "name_en": "Morino Rinze Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0406_a_01",
+      "name_jp": "田中摩美々私服",
+      "name_en": "Mamimi Tanaka Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0501_a_01",
+      "name_jp": "玲音私服",
+      "name_en": "Leon Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0502_a_01",
+      "name_jp": "詩花私服",
+      "name_en": "Shika Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0601_a_01",
+      "name_jp": "奥空心白私服",
+      "name_en": "Kohaku Okuzora Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0602_a_01",
+      "name_jp": "亜夜ノーマル",
+      "name_en": "Aya Casual Clothes",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0401_b_01",
+      "name_jp": "大崎甜花私服（フード）",
+      "name_en": "Tenka Osaki Casual Clothes (Hood)",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_00",
+      "name_jp": "双葉杏Tシャツ(働いたら負け)",
+      "name_en": "Anzu Futaba T-Shirt 1",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_01",
+      "name_jp": "双葉杏Tシャツ(アニバーサリー)",
+      "name_en": "Anzu Futaba T-Shirt 2",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_02",
+      "name_jp": "双葉杏Tシャツ(あつい。)",
+      "name_en": "Anzu Futaba T-Shirt 3",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_03",
+      "name_jp": "双葉杏Tシャツ(メーデーメーデー)",
+      "name_en": "Anzu Futaba T-Shirt 4",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_04",
+      "name_jp": "双葉杏Tシャツ(本気モード)",
+      "name_en": "Anzu Futaba T-Shirt 5",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_05",
+      "name_jp": "双葉杏Tシャツ(三歩進めずそこで寝る。)",
+      "name_en": "Anzu Futaba T-Shirt 6",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_06",
+      "name_jp": "双葉杏Tシャツ(左団扇)",
+      "name_en": "Anzu Futaba T-Shirt 7",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_07",
+      "name_jp": "双葉杏Tシャツ(一発OK)",
+      "name_en": "Anzu Futaba T-Shirt 8",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_08",
+      "name_jp": "双葉杏Tシャツ(明日はきっと頑張ってる)",
+      "name_en": "Anzu Futaba T-Shirt 9",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b_09",
+      "name_jp": "双葉杏Tシャツ(脱兎)",
+      "name_en": "Anzu Futaba T-Shirt 10",
+      "kind": "private"
+    },
+    {
+      "id": "priv_001_chr0202_b",
+      "name_jp": "双葉杏Tシャツ(GO MY WAY)",
+      "name_en": "Anzu Futaba T-Shirt 11",
+      "kind": "private"
+    },
+    {
+      "id": "cos001A",
+      "name_jp": "カラフルセッション",
+      "name_en": "Colorful Session",
+      "kind": "stage"
+    },
+    {
+      "id": "cos002A",
+      "name_jp": "スカーレットナイツ",
+      "name_en": "Scarlet Knights",
+      "kind": "stage"
+    },
+    {
+      "id": "cos002B",
+      "name_jp": "ダイヤモンドスパークル",
+      "name_en": "Diamond Sparkle",
+      "kind": "stage"
+    },
+    {
+      "id": "cos003A",
+      "name_jp": "レッスンウェア",
+      "name_en": "Lesson Wear",
+      "kind": "stage"
+    },
+    {
+      "id": "cos004A",
+      "name_jp": "ナツイロミズギ",
+      "name_en": "Natsuiro Mizugi",
+      "kind": "stage"
+    },
+    {
+      "id": "cos004B",
+      "name_jp": "カガヤキミズギ",
+      "name_en": "Kaga Yami Mizugi",
+      "kind": "stage"
+    },
+    {
+      "id": "cos004C",
+      "name_jp": "ホシゾラミズギ",
+      "name_en": "Starry Sky Swimsuit",
+      "kind": "stage"
+    },
+    {
+      "id": "cos005A",
+      "name_jp": "ドリームオブウィンター",
+      "name_en": "Dream of Winter",
+      "kind": "stage"
+    },
+    {
+      "id": "cos006A",
+      "name_jp": "ホープウィズユー",
+      "name_en": "Hope With You",
+      "kind": "stage"
+    },
+    {
+      "id": "cos007A",
+      "name_jp": "ロックン・アンジュ",
+      "name_en": "Rock'n'Ange",
+      "kind": "stage"
+    },
+    {
+      "id": "cos008A",
+      "name_jp": "原初の乙女",
+      "name_en": "The Primordial Maiden",
+      "kind": "stage"
+    },
+    {
+      "id": "cos008B",
+      "name_jp": "ナイトスピカ",
+      "name_en": "Night Spica",
+      "kind": "stage"
+    },
+    {
+      "id": "cos009A",
+      "name_jp": "ホットマリンスタイル",
+      "name_en": "Hot Marine Style",
+      "kind": "stage"
+    },
+    {
+      "id": "cos009B",
+      "name_jp": "ビクトリー★ドリーム",
+      "name_en": "Victory★Dream",
+      "kind": "stage"
+    },
+    {
+      "id": "cos010A",
+      "name_jp": "ディアマイウィッチ",
+      "name_en": "Dear My Witch",
+      "kind": "stage"
+    },
+    {
+      "id": "cos010B",
+      "name_jp": "オリエンタルブロッサム",
+      "name_en": "Oriental Blossom",
+      "kind": "stage"
+    },
+    {
+      "id": "cos011A",
+      "name_jp": "フレグラントオータム",
+      "name_en": "Fragrant Autumn",
+      "kind": "stage"
+    },
+    {
+      "id": "cos012A",
+      "name_jp": "スプリングラヴァーズ",
+      "name_en": "Spring Lovers",
+      "kind": "stage"
+    },
+    {
+      "id": "cos013A",
+      "name_jp": "アンリミテッドサマー",
+      "name_en": "Unlimited Summer",
+      "kind": "stage"
+    },
+    {
+      "id": "cos014A",
+      "name_jp": "レイニードロップレット",
+      "name_en": "Rainy Droplet",
+      "kind": "stage"
+    },
+    {
+      "id": "cos015A",
+      "name_jp": "コーラルドレス",
+      "name_en": "Coral Dress",
+      "kind": "stage"
+    },
+    {
+      "id": "cos015B",
+      "name_jp": "マシュマロドリーミー",
+      "name_en": "Marshmallow Dreamy",
+      "kind": "stage"
+    },
+    {
+      "id": "cos016A",
+      "name_jp": "青薔薇の騎士",
+      "name_en": "Knight of the Blue Rose",
+      "kind": "stage"
+    },
+    {
+      "id": "cos016B",
+      "name_jp": "白銀のバラッド",
+      "name_en": "Ballad of Silvery White",
+      "kind": "stage"
+    },
+    {
+      "id": "cos017A",
+      "name_jp": "レトロガールドリーム",
+      "name_en": "Retro Girl Dream",
+      "kind": "stage"
+    },
+    {
+      "id": "cos017B",
+      "name_jp": "ショコラミントパーティー",
+      "name_en": "Chocolat Mint Party",
+      "kind": "stage"
+    },
+    {
+      "id": "cos018A",
+      "name_jp": "キャプテンバタフライ",
+      "name_en": "Captain Butterfly",
+      "kind": "stage"
+    },
+    {
+      "id": "cos018B",
+      "name_jp": "エメラルドフェアリー",
+      "name_en": "Emerald Fairy",
+      "kind": "stage"
+    },
+    {
+      "id": "cos019A",
+      "name_jp": "アーリーサマーワンピ",
+      "name_en": "Airy Summer One-piece",
+      "kind": "stage"
+    },
+    {
+      "id": "cos019B",
+      "name_jp": "ドレッシースターダスト",
+      "name_en": "Dressy Stardust",
+      "kind": "stage"
+    },
+    {
+      "id": "cos020A",
+      "name_jp": "マツリダンス",
+      "name_en": "Matsuri Dance",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021A",
+      "name_jp": "クラウンTシャツスタイル",
+      "name_en": "T-Shirt 1 (Crown Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021B",
+      "name_jp": "スイーツTシャツスタイル",
+      "name_en": "T-Shirt 2 (Sweets Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021C",
+      "name_jp": "ゴーストTシャツスタイル",
+      "name_en": "T-Shirt 3 (Ghost Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021D",
+      "name_jp": "オンセンTシャツスタイル",
+      "name_en": "T-Shirt 4 (Hot Springs Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021E",
+      "name_jp": "ルミナスTシャツスタイル",
+      "name_en": "T-Shirt 5 (Luminous Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021F",
+      "name_jp": "765ロゴTシャツスタイル",
+      "name_en": "T-Shirt 6 (765 Logo Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021G",
+      "name_jp": "ミリオンロゴＴシャツスタイル",
+      "name_en": "T-Shirt 7 (Million Logo Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021H",
+      "name_jp": "サインＴシャツスタイル",
+      "name_en": "T-Shirt 8 (Autographed Style)",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021I",
+      "name_jp": "シンデレラロゴＴシャツスタイル",
+      "name_en": "Cinderella Logo T-Shirt Style",
+      "kind": "stage"
+    },
+    {
+      "id": "cos021J",
+      "name_jp": "シャイニーロゴＴシャツスタイル",
+      "name_en": "Shiny Logo T-Shirt Style",
+      "kind": "stage"
+    },
+    {
+      "id": "cos101A",
+      "name_jp": "ストリームセーラー",
+      "name_en": "Stream Sailor",
+      "kind": "stage"
+    },
+    {
+      "id": "cos102A",
+      "name_jp": "スウィートドールズ",
+      "name_en": "Sweet Dolls",
+      "kind": "stage"
+    },
+    {
+      "id": "cos103A",
+      "name_jp": "ワンダーハートクイーン",
+      "name_en": "Wonder Heart Queen",
+      "kind": "stage"
+    },
+    {
+      "id": "cos104A",
+      "name_jp": "ダンスオンザギャラクシー",
+      "name_en": "Dance on the Galaxy",
+      "kind": "stage"
+    },
+    {
+      "id": "cos105A",
+      "name_jp": "ACE COMBAT 7 オリジナル",
+      "name_en": "ACE COMBAT 7 Original",
+      "kind": "stage"
+    },
+    {
+      "id": "cos106A",
+      "name_jp": "リトルデビルミズギ",
+      "name_en": "Little Devil Mizugi",
+      "kind": "stage"
+    },
+    {
+      "id": "cos107A",
+      "name_jp": "スターリー・フューチャーズ",
+      "name_en": "Starry Futures.",
+      "kind": "stage"
+    },
+    {
+      "id": "cos108A",
+      "name_jp": "スターピースメモリーズ",
+      "name_en": "Star Piece Memories",
+      "kind": "stage"
+    },
+    {
+      "id": "cos110A",
+      "name_jp": "TOARISE シオンオリジナル",
+      "name_en": "TOARISE Sion Original",
+      "kind": "stage"
+    },
+    {
+      "id": "cos111A",
+      "name_jp": "シークレットガーデン",
+      "name_en": "Secret Garden",
+      "kind": "stage"
+    },
+    {
+      "id": "cos112A",
+      "name_jp": "ネオンナイト",
+      "name_en": "Neon Night",
+      "kind": "stage"
+    },
+    {
+      "id": "cos113A",
+      "name_jp": "MOTアソビスタイル",
+      "name_en": "MOT Asobi Style",
+      "kind": "stage"
+    },
+    {
+      "id": "cos201A",
+      "name_jp": "ミッドナイトギャラリー",
+      "name_en": "Midnight Gallery",
+      "kind": "stage"
+    },
+    {
+      "id": "cos204A",
+      "name_jp": "ピュアホワイトミズギ",
+      "name_en": "Pure White Swimsuit",
+      "kind": "stage"
+    },
+    {
+      "id": "cos205A",
+      "name_jp": "ノーブルハート",
+      "name_en": "Noble Heart",
+      "kind": "stage"
+    },
+    {
+      "id": "cos206A",
+      "name_jp": "トワイライトラベンダー",
+      "name_en": "Twilight Lavender",
+      "kind": "stage"
+    },
+    {
+      "id": "cos207A",
+      "name_jp": "マーチングUK",
+      "name_en": "Marching UK",
+      "kind": "stage"
+    },
+    {
+      "id": "cos001A",
+      "name_jp": "カラフルセッション",
+      "name_en": "Colorful Session",
+      "kind": "stage"
+    },
+    {
+      "id": "cos220A",
+      "name_jp": "暁のゆかた",
+      "name_en": "Dawn Yukata",
+      "kind": "stage"
+    },
+    {
+      "id": "cos109A",
+      "name_jp": "メモリアルレッスンウェア",
+      "name_en": "Memorial Lesson Wear",
+      "kind": "stage"
+    }
+  ],
+  "songs": [
+    {
+      "id": "SNG001",
+      "title_jp": "SESSION!",
+      "title_en": "SESSION!",
+      "note": ""
+    },
+    {
+      "id": "SNG002",
+      "title_jp": "夏のBang!!",
+      "title_en": "Natsu no Bang!!",
+      "note": ""
+    },
+    {
+      "id": "SNG003",
+      "title_jp": "アイシテの呪縛～Je vous aime～",
+      "title_en": "Aishite no Jubaku ～Je vous aime～",
+      "note": ""
+    },
+    {
+      "id": "SNG004",
+      "title_jp": "GR@TITUDE",
+      "title_en": "GR@TITUDE",
+      "note": ""
+    },
+    {
+      "id": "SNG005",
+      "title_jp": "EVER RISING",
+      "title_en": "EVER RISING",
+      "note": ""
+    },
+    {
+      "id": "SNG006",
+      "title_jp": "1st Call",
+      "title_en": "1st Call",
+      "note": ""
+    },
+    {
+      "id": "SNG007",
+      "title_jp": "THE IDOLM@STER",
+      "title_en": "THE IDOLM@STER",
+      "note": ""
+    },
+    {
+      "id": "SNG008",
+      "title_jp": "READY!!",
+      "title_en": "READY!!",
+      "note": ""
+    },
+    {
+      "id": "SNG009",
+      "title_jp": "M@STERPIECE",
+      "title_en": "M@STERPIECE",
+      "note": "DLC/Pre-order bonus"
+    },
+    {
+      "id": "SNG010",
+      "title_jp": "MUSIC♪",
+      "title_en": "MUSIC♪",
+      "note": ""
+    },
+    {
+      "id": "SNG011",
+      "title_jp": "Brand New Theater!",
+      "title_en": "Brand New Theater!",
+      "note": ""
+    },
+    {
+      "id": "SNG012",
+      "title_jp": "Thank You!",
+      "title_en": "Thank You!",
+      "note": ""
+    },
+    {
+      "id": "SNG013",
+      "title_jp": "UNION!!",
+      "title_en": "UNION!!",
+      "note": ""
+    },
+    {
+      "id": "SNG014",
+      "title_jp": "お願い!シンデレラ",
+      "title_en": "Onegai! Cinderella",
+      "note": ""
+    },
+    {
+      "id": "SNG015",
+      "title_jp": "Star!!",
+      "title_en": "Star!!",
+      "note": ""
+    },
+    {
+      "id": "SNG016",
+      "title_jp": "M@GIC☆",
+      "title_en": "M@GIC☆",
+      "note": ""
+    },
+    {
+      "id": "SNG017",
+      "title_jp": "Spread the Wings!!",
+      "title_en": "Spread the Wings!!",
+      "note": ""
+    },
+    {
+      "id": "SNG018",
+      "title_jp": "Multicolored Sky",
+      "title_en": "Multicolored Sky",
+      "note": ""
+    },
+    {
+      "id": "SNG019",
+      "title_jp": "Ambitious Eve",
+      "title_en": "Ambitious Eve",
+      "note": ""
+    },
+    {
+      "id": "SNG020",
+      "title_jp": "オーバーマスター",
+      "title_en": "Overmaster",
+      "note": ""
+    },
+    {
+      "id": "SNG021",
+      "title_jp": "IDOL☆HEART",
+      "title_en": "IDOL☆HEART",
+      "note": "DLC"
+    },
+    {
+      "id": "SNG022",
+      "title_jp": "KAWAIIウォーズ",
+      "title_en": "Kawaii Wars",
+      "note": "DLC"
+    },
+    {
+      "id": "SNG023",
+      "title_jp": "全力☆ドリーミングガールズ",
+      "title_en": "Zenryoku☆Dreaming Girls",
+      "note": "DLC"
+    },
+    {
+      "id": "SNG024",
+      "title_jp": "ダンス・ダンス・ダンス",
+      "title_en": "Dance, Dance, Dance",
+      "note": "DLC"
+    },
+    {
+      "id": "SNG025",
+      "title_jp": "なんどでも笑おう",
+      "title_en": "Nandodemo Waraou",
+      "note": "DLC"
+    },
+    {
+      "id": "SNG026",
+      "title_jp": "THE IDOLM@STER",
+      "title_en": "THE IDOLM@STER",
+      "note": "one of these is the quintet version\nthe other is the trio version"
+    },
+    {
+      "id": "SNG027",
+      "title_jp": "THE IDOLM@STER",
+      "title_en": "THE IDOLM@STER",
+      "note": ""
+    },
+    {
+      "id": "SNG028",
+      "title_jp": "GR@TITUDE",
+      "title_en": "GR@TITUDE",
+      "note": ""
+    },
+    {
+      "id": "SNG030",
+      "title_jp": "ToP!!!!!!!!!!!!!",
+      "title_en": "ToP!!!!!!!!!!!!!",
+      "note": ""
+    }
+  ]
+}
