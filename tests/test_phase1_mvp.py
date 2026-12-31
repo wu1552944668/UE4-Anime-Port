@@ -13,6 +13,7 @@ from tools.blender_ue4_helpers.starlit_preflight import (
     MeshContractInput,
     evaluate_starlit_contract,
 )
+from tools.desktop_app.gltf_loader import resolve_primitive_textures
 from tools.ue4_mod_cli.asset_db import (
     costume_ue4_folder,
     create_costume_mod_scaffold,
@@ -272,6 +273,18 @@ class TestPngCardCodec(unittest.TestCase):
         decoded2 = extract_card_from_png(encoded2)
         self.assertEqual(decoded2["name"], "MikiCard")
         self.assertEqual(decoded2["body"]["glamor_scale"], 1.6)
+
+
+class TestGltfTextureResolver(unittest.TestCase):
+    def test_outline_and_skin_mapping(self) -> None:
+        mats = ["MI_cos021_a_skin", "MI_cos021_a_01_A", "MI_cos021_a_01_outline"]
+        texs = [Path("T_chr_body_cos021_a_01.png"), Path("T_chr_body_cos021_a_01_nml.png")]
+        mapped = resolve_primitive_textures(
+            3, [5890, 2122, 8012], mats, texs, prim_x_spans=[1.34, 0.52, 1.34], prim_y_maxs=[1.368, 1.30, 1.368]
+        )
+        self.assertTrue(mapped[0][3])  # is_skin
+        self.assertEqual(mapped[1][1], Path("T_chr_body_cos021_a_01.png"))
+        self.assertTrue(mapped[2][2])  # is_outline
 
 
 if __name__ == "__main__":

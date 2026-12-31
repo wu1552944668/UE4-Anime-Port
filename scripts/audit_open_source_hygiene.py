@@ -42,6 +42,7 @@ FORBIDDEN_EXTENSIONS = {
 
 FORBIDDEN_PREFIXES = (
     "THE IDOLM@STER STARLIT SEASON/",
+    "待移除/",
     "game/",
     "games/",
     "local_assets/",
