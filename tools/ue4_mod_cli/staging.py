@@ -20,7 +20,11 @@ class StageCheckResult:
         return asdict(self)
 
 
-def validate_staging_dir(staging_dir: Path, allow_material: bool = False) -> StageCheckResult:
+def validate_staging_dir(
+    staging_dir: Path,
+    allow_material: bool = False,
+    allow_orphan_uexp: bool = False,
+) -> StageCheckResult:
     """Validate a UE4 mod staging directory before packing into .pak.
 
     Expected layout:
@@ -86,7 +90,11 @@ def validate_staging_dir(staging_dir: Path, allow_material: bool = False) -> Sta
     for stem in sorted(uassets - uexps):
         warnings.append(f".uasset without companion .uexp: {stem.relative_to(staging_dir)}.uasset")
     for stem in sorted(uexps - uassets):
-        errors.append(f"Orphan .uexp without companion .uasset: {stem.relative_to(staging_dir)}.uexp")
+        msg = f"Orphan .uexp without companion .uasset: {stem.relative_to(staging_dir)}.uexp"
+        if allow_orphan_uexp:
+            warnings.append(msg)
+        else:
+            errors.append(msg)
 
     return StageCheckResult(
         staging_dir=str(staging_dir),
@@ -104,9 +112,14 @@ def pack_staging_dir(
     unrealpak_exe: Path | None = None,
     template_sig: Path | None = None,
     allow_material: bool = False,
+    allow_orphan_uexp: bool = False,
 ) -> Path:
     """Validate staging_dir, pack into out_pak using repak (preferred) or UnrealPak, and pair .sig."""
-    check = validate_staging_dir(staging_dir, allow_material=allow_material)
+    check = validate_staging_dir(
+        staging_dir,
+        allow_material=allow_material,
+        allow_orphan_uexp=allow_orphan_uexp,
+    )
     if not check.ok:
         raise ValueError("Staging check failed:\n  - " + "\n  - ".join(check.errors))
 

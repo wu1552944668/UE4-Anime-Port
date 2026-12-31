@@ -20,10 +20,9 @@ CATEGORY_META: dict[str, dict[str, str]] = {
     "01_Camera": {"label": "摄像头与鉴赏", "desc": "Live 演出镜头、直拍预设、PhotoMode 自由视角"},
     "02_Body_Skin": {"label": "体型与肤质", "desc": "角色身高/胸围/体型表、肤质光影、丝袜/肌肤贴图"},
     "03_Physics": {"label": "胸/裙/发物理", "desc": "胸部晃动参数、裙摆防穿模/轻量化、头发物理"},
-    "04_Costumes": {"label": "服装模型与材质", "desc": "服装骨骼网格、贴图替换与半透材质"},
-    "05_Hair_Face": {"label": "发型与脸部", "desc": "角色发型模型、脸部/瞳孔贴图、立绘"},
+    "04_Costumes": {"label": "服装与补充包", "desc": "单套服装模型/贴图、半透材质与多套服装补充包"},
+    "05_Hair_Face": {"label": "发型与脸部", "desc": "角色发型模型、脸部/瞳孔/表情贴图、立绘"},
     "06_System_UI": {"label": "系统与舞台解锁", "desc": "跳过片头 Logo、解锁舞台/组曲、扩展选项参数"},
-    "99_MegaPacks": {"label": "大型合集包", "desc": "超过 100 MB 的综合服装/资源合集大包"},
 }
 
 IDOL_NAMES: dict[str, str] = {
@@ -157,7 +156,12 @@ def classify_and_explain(pak_name: str, size_bytes: int, asset_keys: list[str]) 
     key_set = set(low_keys)
 
     if size_bytes >= MEGA_PACK_BYTES:
-        return "99_MegaPacks", f"大型综合资源包（{size_bytes / 1e6:.0f} MB，含 {len(asset_keys)} 项索引资产）"
+        low_name = pak_name.lower()
+        if "skin" in low_name or any("_skin" in k for k in low_keys):
+            return "02_Body_Skin", f"肌肤/体型大型贴图包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项索引）"
+        if "face" in low_name or "cheak" in low_name or "cheek" in low_name or "hair" in low_name:
+            return "05_Hair_Face", f"脸部/发型大型资源包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项索引）"
+        return "04_Costumes", f"服装补充大包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项索引）"
 
     # 1. Camera
     if "s4uphotomodeconfig" in key_set or "s4ucameraconfig" in key_set:
