@@ -222,8 +222,9 @@ def _build_ruby_ombre_textures(out_dir: Path) -> tuple[Path, Path]:
     return tex_path, lut_path
 
 
-def craft_ruby_hair(base_gltf: Path, out_dir: Path) -> dict[str, Any]:
+def craft_ruby_hair(base_gltf: Path, out_dir: Path, ponytail_gltf: Path | None = None) -> dict[str, Any]:
     import bpy  # type: ignore
+    from mathutils import Euler, Vector  # type: ignore
 
     out_dir.mkdir(parents=True, exist_ok=True)
     tex_path, lut_path = _build_ruby_ombre_textures(out_dir)
@@ -231,7 +232,6 @@ def craft_ruby_hair(base_gltf: Path, out_dir: Path) -> dict[str, Any]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(base_gltf))
 
-    # Locate imported Starlit Season hair mesh & armature
     base_meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not base_meshes:
@@ -240,7 +240,6 @@ def craft_ruby_hair(base_gltf: Path, out_dir: Path) -> dict[str, Any]:
     base_obj = base_meshes[0]
     arm_obj = armatures[0] if armatures else None
 
-    # Create unified Ruby hair material (clean single material slot for seamless ombre!)
     ruby_mat = bpy.data.materials.new(name="MI_chr_ruby_hair")
     ruby_mat.use_nodes = True
     bsdf = ruby_mat.node_tree.nodes.get("Principled BSDF")
@@ -249,161 +248,121 @@ def craft_ruby_hair(base_gltf: Path, out_dir: Path) -> dict[str, Any]:
     if bsdf:
         ruby_mat.node_tree.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
 
-    # Remove outline-only material slots from base mesh and remap base hair UVs cleanly for ombre
-    # Note: glTF import in Blender rotates Y-up -> Z-up (X=left/right, Y=-front/+back, Z=up)!
-    # Let's inspect base_obj bounds in Blender's Z-up space!
-    xs = [v.co.x for v in base_obj.data.vertices]
-    ys = [v.co.y for v in base_obj.data.vertices]
-    zs = [v.co.z for v in base_obj.data.vertices]
-    z_min, z_max = min(zs), max(zs)
+    def _strip_outline_and_assign_mat(obj: Any) -> None:
+        drop_slots = {
+            idx for idx, s in enumerate(obj.material_slots)
+            if s.material and "outline" in s.material.name.lower()
+        }
+        if drop_slots:
+            bpy.context.view_layer.objects.active = obj
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="DESELECT")
+            bpy.ops.object.mode_set(mode="OBJECT")
+            for poly in obj.data.polygons:
+                if poly.material_index in drop_slots:
+                    poly.select = True
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.delete(type="FACE")
+            bpy.ops.object.mode_set(mode="OBJECT")
+        obj.data.materials.clear()
+        obj.data.materials.append(ruby_mat)
 
-    # Re-assign base mesh material to ruby_mat (keeping non-outline faces)
-    drop_slots = {
-        idx for idx, s in enumerate(base_obj.material_slots)
-        if s.material and "outline" in s.material.name.lower()
-    }
-    if drop_slots:
-        bpy.context.view_layer.objects.active = base_obj
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.select_all(action="DESELECT")
-        bpy.ops.object.mode_set(mode="OBJECT")
-        for poly in base_obj.data.polygons:
-            if poly.material_index in drop_slots:
-                poly.select = True
-        bpy.ops.object.mode_set(mode="EDIT")
-        bpy.ops.mesh.delete(type="FACE")
-        bpy.ops.object.mode_set(mode="OBJECT")
-
-    base_obj.data.materials.clear()
-    base_obj.data.materials.append(ruby_mat)
-
-    # Project gentle vertical UV on base crown so crown is pure honey-blonde and lower bob tips blush coral-pink!
-    if base_obj.data.uv_layers.active:
-        uv_layer = base_obj.data.uv_layers.active.data
-        for poly in base_obj.data.polygons:
+    def _project_ombre_uv(obj: Any, low_uv: float = 0.24, high_uv: float = 0.96) -> None:
+        zs = [v.co.z for v in obj.data.vertices]
+        if not zs:
+            return
+        zmin, zmax = min(zs), max(zs)
+        if not obj.data.uv_layers.active:
+            obj.data.uv_layers.new(name="UVMap")
+        uv_layer = obj.data.uv_layers.active.data
+        for poly in obj.data.polygons:
             for li in poly.loop_indices:
-                vco = base_obj.data.vertices[base_obj.data.loops[li].vertex_index].co
-                # In Blender Z-up: z_max is crown top (~0.27), z_min is lower bob ends (~-0.05)
-                # Map crown top -> v_uv = 0.95 (top of image = honey blonde), lower ends -> v_uv = 0.28 (coral blush!)
-                t_height = max(0.0, min(1.0, (vco.z - z_min) / max(1e-4, z_max - z_min)))
+                vco = obj.data.vertices[obj.data.loops[li].vertex_index].co
+                t_h = max(0.0, min(1.0, (vco.z - zmin) / max(1e-4, zmax - zmin)))
                 ang_u = (math.atan2(vco.y, vco.x) / (2.0 * math.pi)) % 1.0
-                # Keep crown & bangs bright honey blonde (uv.y >= 0.45), let lowest tips blush coral (uv.y -> 0.22)
-                uv_layer[li].uv = (ang_u, 0.20 + 0.78 * t_height)
+                uv_layer[li].uv = (ang_u, low_uv + (high_uv - low_uv) * t_h)
 
-    # Refine base crown silhouette to match Hoshino Ruby:
-    # 1. Tuck Tsubasa's two small horizontal temple tufts (|x| > 0.112, z > 0.12) & top ahoge (z > 0.238) smoothly into the crown
-    # 2. Gently widen the lower right-side (-X) bob for Ruby's signature fluffy right side
+    _strip_outline_and_assign_mat(base_obj)
+
+    # Gently tuck Tsubasa's tiny temple tufts & top ahoge loop while keeping 100% of Bandai's smooth sculpted bob intact!
     for v in base_obj.data.vertices:
-        if v.co.z > 0.238:
-            v.co.z = 0.232 + (v.co.z - 0.238) * 0.15
+        if v.co.z > 0.236:
+            v.co.z = 0.232 + (v.co.z - 0.236) * 0.12
         if v.co.z > 0.115 and abs(v.co.x) > 0.112:
             sign_x = 1.0 if v.co.x > 0 else -1.0
-            v.co.x = sign_x * (0.106 + (abs(v.co.x) - 0.112) * 0.20)
-        if v.co.x < -0.05 and v.co.z < 0.08:
-            v.co.x -= 0.015 * max(0.0, (0.08 - v.co.z) / 0.14)
+            v.co.x = sign_x * (0.106 + (abs(v.co.x) - 0.112) * 0.18)
 
-    # ------------------------------------------------------------------
-    # Sculpt Hoshino Ruby's Signature High Left-Side Ponytail (+X side!)
-    # Smooth natural arc from upper-left tie root (+0.098, +0.018, +0.152)
-    # ------------------------------------------------------------------
-    tie_root = (0.098, 0.018, 0.152)
+    _project_ombre_uv(base_obj, low_uv=0.28, high_uv=0.96)
+
     created_objs = []
 
-    # 1. Hairband tie torus at ponytail root
-    bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.022,
-        minor_radius=0.0075,
-        major_segments=20,
-        minor_segments=10,
-        location=tie_root,
-        rotation=(0.25, 0.85, -0.2),
-    )
-    tie_obj = bpy.context.active_object
-    tie_obj.name = "Ruby_HairTie"
-    tie_obj.data.materials.append(ruby_mat)
-    created_objs.append(tie_obj)
+    # ------------------------------------------------------------------
+    # Kitbash REAL Bandai Namco Sculpted Ponytail from Hibiki (chr0109)!
+    # ------------------------------------------------------------------
+    if ponytail_gltf and ponytail_gltf.exists():
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(ponytail_gltf))
+        added = [o for o in bpy.data.objects if o not in before]
+        p_meshes = [o for o in added if o.type == "MESH"]
+        for extra_arm in [o for o in added if o.type == "ARMATURE"]:
+            bpy.data.objects.remove(extra_arm, do_unlink=True)
 
-    # 2. 18 Layered Flowing Anime Ponytail Strands (silky natural arc + soft S-wave coral tips!)
-    for i in range(10):
-        ang = (i / 10.0) * 2.0 * math.pi
-        rad = 0.015 if i % 2 == 0 else 0.023
-        dy_spread = math.sin(ang) * rad
-        dz_spread = math.cos(ang) * rad * 0.65
-        length_var = 0.032 * math.sin(i * 1.7)
-        curl_in = 0.026 * math.cos(ang)
-        pts = [
-            (tie_root[0] - 0.008, tie_root[1] + dy_spread * 0.35, tie_root[2] + dz_spread * 0.35),
-            (tie_root[0] + 0.042 + rad * 0.55, tie_root[1] + dy_spread * 1.1 + 0.010, tie_root[2] + 0.016 + dz_spread * 0.8),
-            (tie_root[0] + 0.078 + rad * 1.0, tie_root[1] + dy_spread * 1.6 + 0.014, tie_root[2] - 0.082),
-            (tie_root[0] + 0.090 + rad * 0.85, tie_root[1] + dy_spread * 1.4 - 0.010, tie_root[2] - 0.205 + length_var * 0.5),
-            (tie_root[0] + 0.068 + curl_in, tie_root[1] + dy_spread * 1.1 - 0.036, tie_root[2] - 0.330 + length_var),
-            (tie_root[0] + 0.044 + curl_in * 1.25, tie_root[1] + dy_spread * 0.75 - 0.056, tie_root[2] - 0.398 + length_var),
-        ]
-        widths = [0.016, 0.025, 0.027, 0.022, 0.014, 0.004]
-        thicks = [0.011, 0.015, 0.015, 0.012, 0.008, 0.0025]
-        s_obj = _build_anime_hair_ribbon(f"Ruby_TailCore_{i:02d}", pts, widths, thicks, twist_rad=0.42 * math.sin(ang), material=ruby_mat)
-        created_objs.append(s_obj)
+        tail_parts = []
+        for pm in p_meshes:
+            _strip_outline_and_assign_mat(pm)
+            bpy.ops.object.select_all(action="DESELECT")
+            pm.select_set(True)
+            bpy.context.view_layer.objects.active = pm
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.separate(type="LOOSE")
+            bpy.ops.object.mode_set(mode="OBJECT")
+            parts = list(bpy.context.selected_objects)
+            for part in parts:
+                if not part.data.vertices:
+                    bpy.data.objects.remove(part, do_unlink=True)
+                    continue
+                ys = [v.co.y for v in part.data.vertices]
+                zs = [v.co.z for v in part.data.vertices]
+                # In Blender Z-up, Hibiki's back ponytail sits at +Y (behind skull) and hangs down below z=-0.06
+                if (sum(ys) / len(ys) > 0.105) or (min(zs) < -0.10):
+                    tail_parts.append(part)
+                else:
+                    bpy.data.objects.remove(part, do_unlink=True)
 
-    for i in range(8):
-        ang = (i / 8.0) * 2.0 * math.pi + 0.3
-        flare = 0.034 + 0.009 * (i % 2)
-        dy = math.sin(ang) * flare
-        dz = math.cos(ang) * flare * 0.45
-        pts = [
-            (tie_root[0], tie_root[1] + dy * 0.25, tie_root[2] + dz * 0.25),
-            (tie_root[0] + 0.048 + flare * 0.45, tie_root[1] + dy * 0.95 + 0.006, tie_root[2] + 0.022 + dz * 0.55),
-            (tie_root[0] + 0.102 + flare * 0.65, tie_root[1] + dy * 1.4, tie_root[2] - 0.098),
-            (tie_root[0] + 0.112 + flare * 0.45, tie_root[1] + dy * 1.2 - 0.028, tie_root[2] - 0.242),
-            (tie_root[0] + 0.064 + flare * 0.2, tie_root[1] + dy * 0.85 - 0.065, tie_root[2] - 0.368),
-        ]
-        widths = [0.010, 0.015, 0.014, 0.010, 0.003]
-        thicks = [0.006, 0.008, 0.008, 0.006, 0.002]
-        s_obj = _build_anime_hair_ribbon(f"Ruby_TailWisp_{i:02d}", pts, widths, thicks, twist_rad=0.60, material=ruby_mat)
-        created_objs.append(s_obj)
+        if tail_parts:
+            bpy.ops.object.select_all(action="DESELECT")
+            for tp in tail_parts:
+                tp.select_set(True)
+            bpy.context.view_layer.objects.active = tail_parts[0]
+            if len(tail_parts) > 1:
+                bpy.ops.object.join()
+            tail_obj = bpy.context.view_layer.objects.active
+            tail_obj.name = "Ruby_BandaiPonytail"
 
-    # 3. Seamless organic right-side (-X, viewer's left) layered bob sweeping from the upper crown
-    #    (tucked inside the crown at z=+0.195 so there is ZERO hard horizontal seam or parallel curtain strips!)
-    right_specs = [
-        # (y_root, y_mid, y_tip, x_out, z_tip, width_mid, twist)
-        (-0.042, -0.052, -0.062, -0.120, -0.088, 0.028, -0.22),
-        (-0.014, -0.020, -0.028, -0.128, -0.098, 0.032, -0.12),
-        ( 0.018,  0.016,  0.008, -0.130, -0.094, 0.034,  0.05),
-        ( 0.052,  0.056,  0.046, -0.124, -0.082, 0.032,  0.18),
-        ( 0.082,  0.088,  0.078, -0.106, -0.068, 0.028,  0.28),
-    ]
-    for i, (yr, ym, yt, xo, zt, wm, tw) in enumerate(right_specs):
-        pts_r = [
-            (-0.048, yr * 0.65, 0.196),
-            (-0.098, yr * 0.90, 0.135),
-            (xo,     ym,        0.042),
-            (xo - 0.005, ym - 0.006, -0.028),
-            (xo + 0.022, yt,    zt),
-        ]
-        r_obj = _build_anime_hair_ribbon(
-            f"Ruby_RightLayer_{i:02d}",
-            pts_r,
-            [0.016, wm * 0.85, wm, wm * 0.80, 0.007],
-            [0.008, 0.011, 0.012, 0.009, 0.003],
-            twist_rad=tw,
-            material=ruby_mat,
-        )
-        created_objs.append(r_obj)
+            # Compute ponytail root pivot (top-front-most vertex of Hibiki's tail)
+            top_verts = [v.co.copy() for v in tail_obj.data.vertices if v.co.z > 0.12]
+            if top_verts:
+                pivot = Vector((
+                    sum(v.x for v in top_verts) / len(top_verts),
+                    min(v.y for v in top_verts),
+                    sum(v.z for v in top_verts) / len(top_verts),
+                ))
+            else:
+                pivot = Vector((0.0, 0.11, 0.18))
 
-    # 3. Long signature face-framing side-locks (鬓角长发束 curving gently inward past chin/collarbone!)
-    for side_sign, tag in [(1.0, "L"), (-1.0, "R")]:
-        pts_lock = [
-            (side_sign * 0.088, -0.048, 0.132),
-            (side_sign * 0.102, -0.066, 0.058),
-            (side_sign * 0.096, -0.072, -0.018),
-            (side_sign * 0.078, -0.068, -0.088),
-            (side_sign * 0.056, -0.062, -0.142),
-        ]
-        w_lock = [0.014, 0.017, 0.015, 0.010, 0.003]
-        t_lock = [0.007, 0.009, 0.008, 0.005, 0.002]
-        l_obj = _build_anime_hair_ribbon(f"Ruby_SideLock_{tag}", pts_lock, w_lock, t_lock, twist_rad=side_sign * 0.35, material=ruby_mat)
-        created_objs.append(l_obj)
+            # Reposition Bandai's sculpted ponytail cleanly to Ruby's high left-side tie (+X = viewer's right!)
+            target_tie = Vector((0.102, 0.025, 0.165))
+            rot_m = Euler((0.06, 0.14, -1.08), "XYZ").to_matrix()
+            scale_vec = Vector((0.76, 0.78, 0.84))
+            for v in tail_obj.data.vertices:
+                rel = v.co - pivot
+                rel = Vector((rel.x * scale_vec.x, rel.y * scale_vec.y, rel.z * scale_vec.z))
+                v.co = target_tie + (rot_m @ rel)
+            tail_obj.data.update()
+            _project_ombre_uv(tail_obj, low_uv=0.06, high_uv=0.92)
+            created_objs.append(tail_obj)
 
-    # Parent & weight all custom strands to the base armature's head bone so they follow the head 100%
+    # Parent & weight kitbashed ponytail cleanly to base armature's head bone
     head_bone_name = None
     if arm_obj is not None:
         for b in arm_obj.data.bones:
@@ -415,22 +374,22 @@ def craft_ruby_hair(base_gltf: Path, out_dir: Path) -> dict[str, Any]:
             head_bone_name = arm_obj.data.bones[0].name
 
     for obj in created_objs:
+        obj.vertex_groups.clear()
         if head_bone_name:
             vg = obj.vertex_groups.new(name=head_bone_name)
             vg.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
 
-    # Join all sculpted strands cleanly into base_obj (single unified Starlit Season hair mesh!)
     bpy.ops.object.select_all(action="DESELECT")
     base_obj.select_set(True)
     for obj in created_objs:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = base_obj
-    bpy.ops.object.join()
+    if created_objs:
+        bpy.ops.object.join()
 
     merged = bpy.context.view_layer.objects.active
     merged.name = "SK_chr_ruby_hair"
 
-    # Export glTF 2.0 (for instant 3D Studio preview) AND UE4-ready FBX
     out_gltf = out_dir / "SK_chr_ruby_hair.gltf"
     out_fbx = out_dir / "SK_chr_ruby_hair.fbx"
 
@@ -470,5 +429,6 @@ if __name__ == "__main__":
     args = _parse_args(sys.argv)
     base_g = Path(args["base-gltf"])
     out_d = Path(args["out-dir"])
-    res = craft_ruby_hair(base_g, out_d)
+    pony_g = Path(args["ponytail-gltf"]) if args.get("ponytail-gltf") else None
+    res = craft_ruby_hair(base_g, out_d, ponytail_gltf=pony_g)
     print("[RUBY-HAIR]", json.dumps(res, ensure_ascii=False))
