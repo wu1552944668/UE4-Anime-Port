@@ -7,9 +7,12 @@ third-party executables, or oversized files are tracked or unstaged in git.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+AES_HEX_KEY_RE = re.compile(r"0x[0-9a-fA-F]{64}")
 
 FORBIDDEN_EXTENSIONS = {
     ".pak",
@@ -80,6 +83,10 @@ def audit_repo(repo_root: Path) -> list[str]:
             size = p.stat().st_size
             if size > MAX_FILE_BYTES:
                 violations.append(f"File exceeds {MAX_FILE_BYTES} bytes ({size}): {norm}")
+            elif ext in {".py", ".json", ".md", ".txt", ".lua", ".bat", ".sh", ".yml", ".yaml"}:
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+                if AES_HEX_KEY_RE.search(txt):
+                    violations.append(f"Potential 256-bit AES hex key leaked in tracked file: {norm}")
     return violations
 
 

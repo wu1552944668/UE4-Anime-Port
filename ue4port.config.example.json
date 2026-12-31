@@ -7,7 +7,8 @@
     "game_root": "D:/game/THE IDOLM@STER STARLIT SEASON",
     "paks_dir": "D:/game/THE IDOLM@STER STARLIT SEASON/StarlitSeason/Content/Paks",
     "mods_dir": "D:/game/THE IDOLM@STER STARLIT SEASON/StarlitSeason/Content/Paks/~mods",
-    "template_sig_path": ""
+    "template_sig_path": "",
+    "aes_key": ""
   },
   "tools": {
     "blender_exe": "C:/Program Files/Blender Foundation/Blender 3.6/blender.exe",

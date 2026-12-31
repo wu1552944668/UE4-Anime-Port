@@ -28,6 +28,11 @@ def costume_ue4_folder(costume_id: str) -> str:
     return f"chr_body_{cid.lower()}"
 
 
+def costume_ue4_category_dir(costume_id: str) -> str:
+    """Return 'Priv' for personal casual clothes (priv_*) and 'Cos' for stage costumes."""
+    return "Priv" if PRIV_FOLDER_RE.match(costume_id.strip()) else "Cos"
+
+
 def enrich_catalog_with_mods(mods_catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return idols/costumes/songs enriched with UE4 asset paths and matching installed ~mods."""
     base = load_starlit_catalog()
@@ -46,6 +51,7 @@ def enrich_catalog_with_mods(mods_catalog: dict[str, Any] | None = None) -> dict
         enriched_idols.append(
             {
                 **idol,
+                "ue4_face_path": f"StarlitSeason/Content/Model/Character/Chr/{cid}/Mesh/SK_chr_{cid}_face",
                 "ue4_hair_path": f"StarlitSeason/Content/Model/Character/Chr/{cid}/Mesh/SK_chr_{cid}_hair",
                 "ue4_costume_table": f"StarlitSeason/Content/MD/CharacterModel/CharacterCostume/CharacterCostume_{cid}_DataTable",
                 "matched_mods": hits,
@@ -55,6 +61,7 @@ def enrich_catalog_with_mods(mods_catalog: dict[str, Any] | None = None) -> dict
     enriched_costumes = []
     for cos in base["costumes"]:
         folder = costume_ue4_folder(cos["id"])
+        cat_dir = costume_ue4_category_dir(cos["id"])
         token = folder.replace("chr_body_", "")
         hits = [rel for rel, hay in mod_index if token in hay]
         beginner_warn = cos["id"].upper() in {"COS008A", "COS008B"}
@@ -62,7 +69,7 @@ def enrich_catalog_with_mods(mods_catalog: dict[str, Any] | None = None) -> dict
             {
                 **cos,
                 "ue4_folder": folder,
-                "ue4_content_path": f"StarlitSeason/Content/Model/Character/Body/Cos/{folder}/",
+                "ue4_content_path": f"StarlitSeason/Content/Model/Character/Body/{cat_dir}/{folder}/",
                 "beginner_warning": "双网格分离槽位（身体与布料分离），新手建议优先选其他槽位" if beginner_warn else "",
                 "matched_mods": hits,
             }
@@ -75,6 +82,8 @@ def enrich_catalog_with_mods(mods_catalog: dict[str, Any] | None = None) -> dict
         "idols": enriched_idols,
         "costumes": enriched_costumes,
         "songs": base["songs"],
+        "stages": base.get("stages", []),
+        "expressions": base.get("expressions", []),
     }
 
 
@@ -86,9 +95,10 @@ def create_costume_mod_scaffold(
     """Create a compliant StarlitSeason/Content/... staging scaffold for a new costume mod."""
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in mod_name.strip()) or f"Mod_{costume_id}"
     folder = costume_ue4_folder(costume_id)
+    cat_dir = costume_ue4_category_dir(costume_id)
 
     stage_root = work_dir / "scaffolds" / safe_name
-    cos_root = stage_root / "StarlitSeason" / "Content" / "Model" / "Character" / "Body" / "Cos" / folder
+    cos_root = stage_root / "StarlitSeason" / "Content" / "Model" / "Character" / "Body" / cat_dir / folder
     mesh_dir = cos_root / "Mesh"
     tex_dir = cos_root / "Texture"
     mesh_dir.mkdir(parents=True, exist_ok=True)

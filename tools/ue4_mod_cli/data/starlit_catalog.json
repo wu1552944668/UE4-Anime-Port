@@ -4,7 +4,9 @@
   "counts": {
     "idols": 35,
     "costumes": 108,
-    "songs": 29
+    "songs": 29,
+    "stages": 47,
+    "expressions": 41
   },
   "idols": [
     {
@@ -51,7 +53,7 @@
     },
     {
       "id": "chr0107",
-      "name_jp": "双海亜美",
+      "name_jp": "双海真美",
       "name_en": "Mami Futami",
       "group": "765 All Stars",
       "npc_id": "chr1102"
@@ -1077,6 +1079,579 @@
       "title_jp": "ToP!!!!!!!!!!!!!",
       "title_en": "ToP!!!!!!!!!!!!!",
       "note": ""
+    }
+  ],
+  "stages": [
+    {
+      "id": "STG001",
+      "s4u_id": "",
+      "name_en": "765PRO Office",
+      "category": "Story"
+    },
+    {
+      "id": "STG002",
+      "s4u_id": "",
+      "name_en": "765PRO President's office",
+      "category": "Story"
+    },
+    {
+      "id": "STG011",
+      "s4u_id": "",
+      "name_en": "Training camp entrance",
+      "category": "Story"
+    },
+    {
+      "id": "STG012",
+      "s4u_id": "",
+      "name_en": "Training camp cafetaria",
+      "category": "Story"
+    },
+    {
+      "id": "STG013",
+      "s4u_id": "",
+      "name_en": "Training camp lesson room",
+      "category": "Story"
+    },
+    {
+      "id": "STG014",
+      "s4u_id": "",
+      "name_en": "Training camp hallway",
+      "category": "Story"
+    },
+    {
+      "id": "STG015",
+      "s4u_id": "",
+      "name_en": "Training camp bedroom",
+      "category": "Story"
+    },
+    {
+      "id": "STG016",
+      "s4u_id": "",
+      "name_en": "Training camp exterior",
+      "category": "Story"
+    },
+    {
+      "id": "STG017",
+      "s4u_id": "",
+      "name_en": "Training camp exterior (interior parts)",
+      "category": "Story"
+    },
+    {
+      "id": "STG022",
+      "s4u_id": "",
+      "name_en": "Training camp exterior (Night ver)",
+      "category": "Story"
+    },
+    {
+      "id": "STG031",
+      "s4u_id": "",
+      "name_en": "Backstage",
+      "category": "Story"
+    },
+    {
+      "id": "STG037",
+      "s4u_id": "",
+      "name_en": "Winner countdown",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STG041",
+      "s4u_id": "",
+      "name_en": "Clouds materials",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STG051",
+      "s4u_id": "",
+      "name_en": "Project Luminous Office",
+      "category": "Story"
+    },
+    {
+      "id": "STG052",
+      "s4u_id": "",
+      "name_en": "Far Away Buildings 01",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STG053",
+      "s4u_id": "",
+      "name_en": "Far Away Buildings 02",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STG054",
+      "s4u_id": "",
+      "name_en": "Project Luminous lesson room 01",
+      "category": "Story"
+    },
+    {
+      "id": "STG055",
+      "s4u_id": "",
+      "name_en": "Producer's Room",
+      "category": "Story"
+    },
+    {
+      "id": "STG056",
+      "s4u_id": "",
+      "name_en": "Project Luminous Building Rooftop",
+      "category": "Story"
+    },
+    {
+      "id": "STG058",
+      "s4u_id": "",
+      "name_en": "Project Luminous President's Office",
+      "category": "Story"
+    },
+    {
+      "id": "STG059",
+      "s4u_id": "",
+      "name_en": "Project Luminous lesson room 02",
+      "category": "Story"
+    },
+    {
+      "id": "STG101",
+      "s4u_id": "STG0101",
+      "name_en": "Wonder Arena",
+      "category": "Stage"
+    },
+    {
+      "id": "STG102",
+      "s4u_id": "STG0102",
+      "name_en": "Delta Light Arena",
+      "category": "Stage"
+    },
+    {
+      "id": "STG103",
+      "s4u_id": "STG0103",
+      "name_en": "Surprise*Arena",
+      "category": "Stage"
+    },
+    {
+      "id": "STG104",
+      "s4u_id": "STG0104",
+      "name_en": "Delta Light Camp",
+      "category": "Stage"
+    },
+    {
+      "id": "STG111",
+      "s4u_id": "STG0111",
+      "name_en": "Live House",
+      "category": "Stage"
+    },
+    {
+      "id": "STG112",
+      "s4u_id": "STG0112",
+      "name_en": "Event Hall",
+      "category": "Stage"
+    },
+    {
+      "id": "STG114",
+      "s4u_id": "STG0114",
+      "name_en": "Budokan (indoor Arena)",
+      "category": "Stage"
+    },
+    {
+      "id": "STG115",
+      "s4u_id": "STG0115",
+      "name_en": "Smile Park Special Stage",
+      "category": "Stage"
+    },
+    {
+      "id": "STG116",
+      "s4u_id": "STG0116",
+      "name_en": "National Live Forum",
+      "category": "Stage"
+    },
+    {
+      "id": "STG120",
+      "s4u_id": "STG0120 (day)",
+      "name_en": "SANDY BEACH",
+      "category": "Stage"
+    },
+    {
+      "id": "STG136",
+      "s4u_id": "STG0136",
+      "name_en": "Imperial Hall",
+      "category": "Stage"
+    },
+    {
+      "id": "STG201",
+      "s4u_id": "STG0201 (evening to night)",
+      "name_en": "Kaleido Pavilion",
+      "category": "Stage"
+    },
+    {
+      "id": "STG202",
+      "s4u_id": "STG0202 (day)",
+      "name_en": "Splash Garden",
+      "category": "Stage"
+    },
+    {
+      "id": "STG203",
+      "s4u_id": "STG0203",
+      "name_en": "Nightmare Carvinal",
+      "category": "Stage"
+    },
+    {
+      "id": "STG204",
+      "s4u_id": "STG0204",
+      "name_en": "",
+      "category": "Stage"
+    },
+    {
+      "id": "STG205",
+      "s4u_id": "STG0205",
+      "name_en": "Starlit Dome",
+      "category": "Stage"
+    },
+    {
+      "id": "STG206",
+      "s4u_id": "STG0206",
+      "name_en": "CLUB square",
+      "category": "Stage"
+    },
+    {
+      "id": "STG207",
+      "s4u_id": "STG0207",
+      "name_en": "Sky Hills Hall",
+      "category": "Stage"
+    },
+    {
+      "id": "STG208",
+      "s4u_id": "STG0208",
+      "name_en": "Starship Front",
+      "category": "Stage"
+    },
+    {
+      "id": "STG209",
+      "s4u_id": "STG00209",
+      "name_en": "LOVE Flag Theater",
+      "category": "Stage"
+    },
+    {
+      "id": "STG210",
+      "s4u_id": "STG0210 (night)",
+      "name_en": "Starlit Sky",
+      "category": "Stage"
+    },
+    {
+      "id": "STG211",
+      "s4u_id": "",
+      "name_en": "Starlit Sky Misc assets",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STG302",
+      "s4u_id": "STG0302",
+      "name_en": "IDOL future",
+      "category": "Stage"
+    },
+    {
+      "id": "STG314",
+      "s4u_id": "STG314",
+      "name_en": "Far Away Buildings 03",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STG901",
+      "s4u_id": "",
+      "name_en": "Glass Wall Material",
+      "category": "Stage Assets"
+    },
+    {
+      "id": "STGCommon",
+      "s4u_id": "",
+      "name_en": "Contains common stage assets",
+      "category": "Stage Assets"
+    }
+  ],
+  "expressions": [
+    {
+      "id": 0,
+      "name_jp": "初期値",
+      "name_en": "Neutral",
+      "eyes_id": 0,
+      "mouth_id": 0
+    },
+    {
+      "id": 1,
+      "name_jp": "通常(落ち着き)",
+      "name_en": "Normal (calm)",
+      "eyes_id": 1,
+      "mouth_id": 1
+    },
+    {
+      "id": 2,
+      "name_jp": "明るい(喜び)",
+      "name_en": "Bright (joyful)",
+      "eyes_id": 2,
+      "mouth_id": 2
+    },
+    {
+      "id": 3,
+      "name_jp": "興味",
+      "name_en": "Interest",
+      "eyes_id": 22,
+      "mouth_id": 22
+    },
+    {
+      "id": 4,
+      "name_jp": "憧れ",
+      "name_en": "Longing",
+      "eyes_id": 6,
+      "mouth_id": 6
+    },
+    {
+      "id": 5,
+      "name_jp": "安堵(容認)",
+      "name_en": "Relief (Acceptance)",
+      "eyes_id": 4,
+      "mouth_id": 4
+    },
+    {
+      "id": 6,
+      "name_jp": "照れ(信頼)",
+      "name_en": "Shyness (trust)",
+      "eyes_id": 5,
+      "mouth_id": 5
+    },
+    {
+      "id": 7,
+      "name_jp": "微笑み(大喜び)",
+      "name_en": "Smiling (overjoyed)",
+      "eyes_id": 3,
+      "mouth_id": 3
+    },
+    {
+      "id": 8,
+      "name_jp": "泣き笑い",
+      "name_en": "Crying(smiling)",
+      "eyes_id": 8,
+      "mouth_id": 4
+    },
+    {
+      "id": 9,
+      "name_jp": "真剣",
+      "name_en": "seriousness",
+      "eyes_id": 26,
+      "mouth_id": 26
+    },
+    {
+      "id": 10,
+      "name_jp": "不敵",
+      "name_en": "fearless",
+      "eyes_id": 27,
+      "mouth_id": 27
+    },
+    {
+      "id": 11,
+      "name_jp": "考え中(予測)",
+      "name_en": "Pondering(Anticipating)",
+      "eyes_id": 23,
+      "mouth_id": 23
+    },
+    {
+      "id": 12,
+      "name_jp": "気付き(動揺)",
+      "name_en": "Aware(upset)",
+      "eyes_id": 10,
+      "mouth_id": 10
+    },
+    {
+      "id": 13,
+      "name_jp": "驚き",
+      "name_en": "surprised(surprised)",
+      "eyes_id": 11,
+      "mouth_id": 11
+    },
+    {
+      "id": 14,
+      "name_jp": "焦り困った(恐怖)",
+      "name_en": "Impatient(fearful)",
+      "eyes_id": 9,
+      "mouth_id": 9
+    },
+    {
+      "id": 15,
+      "name_jp": "不機嫌(苛立ち)",
+      "name_en": "Irritable(irritated)",
+      "eyes_id": 19,
+      "mouth_id": 19
+    },
+    {
+      "id": 16,
+      "name_jp": "怒り",
+      "name_en": "Anger",
+      "eyes_id": 20,
+      "mouth_id": 20
+    },
+    {
+      "id": 17,
+      "name_jp": "不安",
+      "name_en": "Anxious",
+      "eyes_id": 8,
+      "mouth_id": 8
+    },
+    {
+      "id": 18,
+      "name_jp": "哀しい(哀愁)",
+      "name_en": "Sad(melancholy)",
+      "eyes_id": 13,
+      "mouth_id": 13
+    },
+    {
+      "id": 19,
+      "name_jp": "泣き(悲しみ)",
+      "name_en": "Sadness",
+      "eyes_id": 8,
+      "mouth_id": 14
+    },
+    {
+      "id": 20,
+      "name_jp": "嫌そう(嫌気)",
+      "name_en": "Disgusted",
+      "eyes_id": 17,
+      "mouth_id": 17
+    },
+    {
+      "id": 21,
+      "name_jp": "がっかり",
+      "name_en": "Disappointed",
+      "eyes_id": 33,
+      "mouth_id": 17
+    },
+    {
+      "id": 22,
+      "name_jp": "悔しい",
+      "name_en": "disappointed",
+      "eyes_id": 34,
+      "mouth_id": 8
+    },
+    {
+      "id": 23,
+      "name_jp": "利きウインク",
+      "name_en": "Tight wink",
+      "eyes_id": 29,
+      "mouth_id": 1
+    },
+    {
+      "id": 24,
+      "name_jp": "右目ウインク",
+      "name_en": "Right eye wink",
+      "eyes_id": 29,
+      "mouth_id": 1
+    },
+    {
+      "id": 25,
+      "name_jp": "左目ウインク",
+      "name_en": "Left eye wink",
+      "eyes_id": 28,
+      "mouth_id": 1
+    },
+    {
+      "id": 26,
+      "name_jp": "ペロっ",
+      "name_en": "Tongue out",
+      "eyes_id": 30,
+      "mouth_id": 30
+    },
+    {
+      "id": 27,
+      "name_jp": "眠い",
+      "name_en": "Sleepy",
+      "eyes_id": 32,
+      "mouth_id": 32
+    },
+    {
+      "id": 28,
+      "name_jp": "苦い",
+      "name_en": "Bitter",
+      "eyes_id": 50,
+      "mouth_id": 50
+    },
+    {
+      "id": 29,
+      "name_jp": "のワの",
+      "name_en": "NONOWA",
+      "eyes_id": 51,
+      "mouth_id": 51
+    },
+    {
+      "id": 30,
+      "name_jp": "固有2",
+      "name_en": "Special 2",
+      "eyes_id": 1,
+      "mouth_id": 1
+    },
+    {
+      "id": 31,
+      "name_jp": "固有3",
+      "name_en": "Special 3",
+      "eyes_id": 1,
+      "mouth_id": 1
+    },
+    {
+      "id": 32,
+      "name_jp": "固有4",
+      "name_en": "Special 4",
+      "eyes_id": 1,
+      "mouth_id": 1
+    },
+    {
+      "id": 33,
+      "name_jp": "空き枠1",
+      "name_en": "Available slot 1",
+      "eyes_id": 1,
+      "mouth_id": 1
+    },
+    {
+      "id": 34,
+      "name_jp": "空き枠2",
+      "name_en": "Available slot 2",
+      "eyes_id": 1,
+      "mouth_id": 1
+    },
+    {
+      "id": 35,
+      "name_jp": "旧：泣き(悲しみ)",
+      "name_en": "Old: Crying (Sadness)",
+      "eyes_id": 14,
+      "mouth_id": 14
+    },
+    {
+      "id": 36,
+      "name_jp": "決め顔：明るい",
+      "name_en": "Face : Bright",
+      "eyes_id": 6,
+      "mouth_id": 6
+    },
+    {
+      "id": 37,
+      "name_jp": "決め顔：かっこいい",
+      "name_en": "Determined face: Cool",
+      "eyes_id": 26,
+      "mouth_id": 26
+    },
+    {
+      "id": 38,
+      "name_jp": "恋焦がれ",
+      "name_en": "Longing for love",
+      "eyes_id": 38,
+      "mouth_id": 6
+    },
+    {
+      "id": 39,
+      "name_jp": "照れ",
+      "name_en": "embarrassed",
+      "eyes_id": 5,
+      "mouth_id": 5
+    },
+    {
+      "id": 40,
+      "name_jp": "泣き笑い",
+      "name_en": "Crying and laughing",
+      "eyes_id": 8,
+      "mouth_id": 4
     }
   ]
 }

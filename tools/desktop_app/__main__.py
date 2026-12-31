@@ -16,11 +16,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Launch UE4-Anime-Port Native Qt6 + OpenGL 3D Studio.")
     parser.add_argument("--config", default="ue4port.config.json", help="Path to ue4port.config.json")
     parser.add_argument("--self-test-screenshot", default="", help="Render real window + 3D OpenGL scene to PNG and exit.")
+    parser.add_argument("--self-test-idol", default="", help="Optional idol ID (e.g. chr0106) to switch to during self-test.")
+    parser.add_argument("--self-test-costume", default="", help="Optional official costume ID to preview during self-test.")
+    parser.add_argument("--self-test-view", default="", help="Optional camera preset (full/upper/face/low/back) for self-test.")
+    parser.add_argument("--self-test-tab", type=int, default=-1, help="Optional nav tab index (0..7) for self-test.")
     args = parser.parse_args(argv)
 
     app = QApplication(sys.argv[:1])
     win = StarlitMakerWindow(Path(args.config))
     win.show()
+
+    if args.self_test_tab >= 0:
+        win.nav_rail.setCurrentRow(args.self_test_tab)
+    if args.self_test_idol:
+        win.load_retail_idol_3d(args.self_test_idol)
+    if args.self_test_costume:
+        win.load_official_costume_3d(args.self_test_costume)
+    if args.self_test_view:
+        win.viewport.set_view_preset(args.self_test_view)
 
     if args.self_test_screenshot:
         out_path = Path(args.self_test_screenshot)

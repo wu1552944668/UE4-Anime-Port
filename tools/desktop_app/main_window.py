@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSplitter,
     QStackedWidget,
@@ -62,7 +63,7 @@ QListWidget#navRail {
     font-weight: 600;
 }
 QListWidget#navRail::item {
-    padding: 12px 10px;
+    padding: 11px 10px;
     margin: 3px 6px;
     border-radius: 8px;
     color: #9ba7c6;
@@ -85,13 +86,13 @@ QLabel#secTitle {
     color: #ff6fa5;
     font-weight: bold;
     font-size: 13px;
-    padding: 4px 0;
+    padding: 3px 0;
 }
 QPushButton {
     background-color: #22283a;
     border: 1px solid #323b56;
     border-radius: 7px;
-    padding: 6px 12px;
+    padding: 6px 10px;
     color: #eef1fa;
 }
 QPushButton:hover {
@@ -103,7 +104,7 @@ QPushButton#primaryBtn {
     border: 1px solid #ff6fa5;
     color: #ffffff;
     font-weight: bold;
-    padding: 7px 16px;
+    padding: 7px 14px;
 }
 QPushButton#primaryBtn:hover {
     background-color: #ff5c99;
@@ -113,13 +114,13 @@ QPushButton#cyanBtn {
     border: 1px solid #56ccf2;
     color: #ffffff;
     font-weight: bold;
-    padding: 7px 14px;
+    padding: 6px 12px;
 }
 QLineEdit, QComboBox, QDoubleSpinBox, QListWidget {
     background-color: #0f121b;
     border: 1px solid #2c354d;
     border-radius: 6px;
-    padding: 5px 8px;
+    padding: 5px 7px;
     color: #eef1fa;
 }
 QSlider::groove:horizontal {
@@ -142,7 +143,7 @@ QSlider::handle:horizontal {
 
 
 class SliderRow(QFrame):
-    """Koikatsu-style synced Slider + SpinBox + Reset button widget."""
+    """Koikatsu-style synced Slider + SpinBox + Reset button widget with zero text clipping."""
 
     def __init__(
         self,
@@ -153,6 +154,7 @@ class SliderRow(QFrame):
         default_val: float,
         on_change,
         decimals: int = 2,
+        tooltip: str = "",
     ) -> None:
         super().__init__()
         self.setObjectName("cardBox")
@@ -161,21 +163,27 @@ class SliderRow(QFrame):
         self._on_change = on_change
         self._updating = False
 
+        if tooltip:
+            self.setToolTip(tooltip)
+
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
-        lay.setSpacing(5)
+        lay.setSpacing(6)
 
         top = QHBoxLayout()
+        top.setSpacing(8)
         lbl = QLabel(label)
+        lbl.setWordWrap(True)
+        lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         rst = QPushButton("重置")
-        rst.setFixedWidth(52)
+        rst.setFixedWidth(54)
         rst.clicked.connect(lambda: self.set_value(self._default))
-        top.addWidget(lbl)
-        top.addStretch()
-        top.addWidget(rst)
+        top.addWidget(lbl, 1)
+        top.addWidget(rst, 0)
         lay.addLayout(top)
 
         bot = QHBoxLayout()
+        bot.setSpacing(8)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setMinimum(int(round(min_val * self._scale)))
         self.slider.setMaximum(int(round(max_val * self._scale)))
@@ -183,12 +191,13 @@ class SliderRow(QFrame):
         self.spin.setDecimals(decimals)
         self.spin.setRange(min_val, max_val)
         self.spin.setSingleStep(step)
-        self.spin.setFixedWidth(78)
+        self.spin.setMinimumWidth(88)
+        self.spin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self.slider.valueChanged.connect(self._from_slider)
         self.spin.valueChanged.connect(self._from_spin)
         bot.addWidget(self.slider, 1)
-        bot.addWidget(self.spin)
+        bot.addWidget(self.spin, 0)
         lay.addLayout(bot)
 
         self.set_value(default_val, notify=False)
@@ -219,6 +228,12 @@ class SliderRow(QFrame):
             self._on_change(val)
 
 
+def _configure_compact_combo(cb: QComboBox, min_chars: int = 12) -> None:
+    """Prevent long QComboBox items from forcing parent scroll areas wider than the splitter."""
+    cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    cb.setMinimumContentsLength(min_chars)
+
+
 class StarlitMakerWindow(QMainWindow):
     """Native Qt6 + OpenGL 3D Maker Desktop Studio for Starlit Season."""
 
@@ -229,13 +244,14 @@ class StarlitMakerWindow(QMainWindow):
         self.cfg = json.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else {}
 
         self.setWindowTitle("UE4-Anime-Port Studio — 星耀季节原生 3D 捏人与 Mod 工具箱")
-        self.resize(1460, 880)
+        self.resize(1500, 900)
         self.setAcceptDrops(True)
         self.setStyleSheet(DARK_QSS)
 
         self.state: dict[str, Any] = {
             "name": "StarlitCustom",
             "idol_id": "chr0101",
+            "active_costume_id": "cos001A",
             "active_costume_pak": "",
             "active_hair_pak": "",
             "camera": {
@@ -259,14 +275,31 @@ class StarlitMakerWindow(QMainWindow):
         self.asset_db: dict[str, Any] = {}
 
         self._current_body_model: LoadedModel | None = None
+        self._current_face_model: LoadedModel | None = None
         self._current_hair_model: LoadedModel | None = None
+        self._current_skin_png: Path | None = None
+        self._current_costume_label: str = ""
         self._shared_bank: dict[str, Path | None] = {}
+        self._syncing_idol_ui = False
 
         tools_cfg = self.cfg.get("tools", {})
+        game_cfg = self.cfg.get("game", {})
         repak_p = Path(tools_cfg.get("repak_exe") or (self.repo_root / "local_assets/tools/repak/repak.exe"))
         umodel_p = Path(tools_cfg.get("umodel_exe") or (self.repo_root / "local_assets/tools/umodel/umodel_64.exe"))
+        paks_p = Path(game_cfg["paks_dir"]) if game_cfg.get("paks_dir") else None
+        groot_p = Path(game_cfg["game_root"]) if game_cfg.get("game_root") else None
+        dumpster_p = self.repo_root / "local_assets/tools/aesdumpster/AESDumpster-Win64.exe"
         cache_dir = self.repo_root / "local_assets" / "preview_cache"
-        self.extractor = PakPreviewExtractor(repak_p, umodel_p, cache_dir)
+
+        self.extractor = PakPreviewExtractor(
+            repak_exe=repak_p,
+            umodel_exe=umodel_p,
+            cache_root=cache_dir,
+            paks_dir=paks_p,
+            aes_key=str(game_cfg.get("aes_key", "")),
+            game_root=groot_p,
+            aesdumpster_exe=dumpster_p,
+        )
 
         self._build_ui()
         self._refresh_all_data()
@@ -296,21 +329,35 @@ class StarlitMakerWindow(QMainWindow):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # Top Status Header (clean dedicated row — never overlaps panels!)
+        # Top Status Header + Global Quick Idol Switcher
         header = QFrame()
         header.setStyleSheet("background-color:#0e1019; border-bottom:1px solid #262d42;")
         h_lay = QHBoxLayout(header)
-        h_lay.setContentsMargins(16, 8, 16, 8)
-        title_lbl = QLabel("✨ UE4-Anime-Port 原生 3D 工作室  |  偶像大师 星耀季节 (UE 4.24)")
+        h_lay.setContentsMargins(14, 7, 14, 7)
+        h_lay.setSpacing(10)
+        title_lbl = QLabel("✨ UE4-Anime-Port 3D 工作室")
         title_lbl.setStyleSheet("font-weight:bold; font-size:14px; color:#ffffff;")
-        self.status_lbl = QLabel("正在初始化...")
-        self.status_lbl.setStyleSheet("color:#56ccf2; font-size:12px;")
-        self.mesh_info_lbl = QLabel("当前 3D 模型: 加载中...")
-        self.mesh_info_lbl.setStyleSheet("color:#3ddc84; font-size:12px;")
         h_lay.addWidget(title_lbl)
+
+        h_lay.addSpacing(8)
+        h_lay.addWidget(QLabel("当前偶像:"))
+        self.header_idol_combo = QComboBox()
+        _configure_compact_combo(self.header_idol_combo, 18)
+        self.header_idol_combo.setMinimumWidth(275)
+        self.header_idol_combo.currentIndexChanged.connect(self._on_header_idol_combo)
+        h_lay.addWidget(self.header_idol_combo)
+
+        btn_priv = QPushButton("👕 试穿该偶像私服")
+        btn_priv.clicked.connect(self._tryon_current_idol_casual)
+        h_lay.addWidget(btn_priv)
+
         h_lay.addStretch()
+        self.mesh_info_lbl = QLabel("3D 模型: 加载中...")
+        self.mesh_info_lbl.setStyleSheet("color:#3ddc84; font-size:12px;")
+        self.status_lbl = QLabel("初始化中...")
+        self.status_lbl.setStyleSheet("color:#56ccf2; font-size:12px;")
         h_lay.addWidget(self.mesh_info_lbl)
-        h_lay.addSpacing(16)
+        h_lay.addSpacing(12)
         h_lay.addWidget(self.status_lbl)
         root_lay.addWidget(header)
 
@@ -322,7 +369,7 @@ class StarlitMakerWindow(QMainWindow):
 
         self.nav_rail = QListWidget()
         self.nav_rail.setObjectName("navRail")
-        self.nav_rail.setFixedWidth(146)
+        self.nav_rail.setFixedWidth(138)
         self.nav_rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         nav_items = [
             "🎥 01 镜头",
@@ -341,8 +388,8 @@ class StarlitMakerWindow(QMainWindow):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.stack = QStackedWidget()
-        self.stack.setMinimumWidth(390)
-        self.stack.setMaximumWidth(640)
+        self.stack.setMinimumWidth(468)
+        self.stack.setMaximumWidth(680)
 
         self.stack.addWidget(self._wrap_scroll(self._build_camera_page()))
         self.stack.addWidget(self._wrap_scroll(self._build_body_page()))
@@ -358,7 +405,7 @@ class StarlitMakerWindow(QMainWindow):
         splitter.addWidget(self.viewport)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([430, 900])
+        splitter.setSizes([490, 870])
 
         mid_lay.addWidget(splitter, 1)
         root_lay.addWidget(mid, 1)
@@ -371,7 +418,7 @@ class StarlitMakerWindow(QMainWindow):
         f_lay.setSpacing(8)
 
         f_lay.addWidget(QLabel("快捷机位:"))
-        for lbl, mode in [("全身", "full"), ("半身", "upper"), ("头部特写", "face"), ("低角度", "low"), ("背面", "back")]:
+        for lbl, mode in [("全身", "full"), ("半身", "upper"), ("脸部特写", "face"), ("低角度", "low"), ("背面", "back")]:
             b = QPushButton(lbl)
             b.clicked.connect(lambda _=False, m=mode: self.viewport.set_view_preset(m))
             f_lay.addWidget(b)
@@ -407,11 +454,13 @@ class StarlitMakerWindow(QMainWindow):
         f_lay.addWidget(self.btn_build)
 
         root_lay.addWidget(footer)
-        self.nav_rail.setCurrentRow(3)  # Open on 04 Costumes + live 3D character!
+        self.nav_rail.setCurrentRow(1)  # Open on 02 身体 & 角色切换 so idol + body controls are front and center
 
     def _wrap_scroll(self, inner: QWidget) -> QScrollArea:
+        inner.setMinimumWidth(0)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         sc.setFrameShape(QFrame.Shape.NoFrame)
         sc.setWidget(inner)
         return sc
@@ -432,14 +481,13 @@ class StarlitMakerWindow(QMainWindow):
         lay.setSpacing(10)
 
         head = QHBoxLayout()
-        t = QLabel("01 鉴赏镜头参数 (zz_01_Camera.pak)")
+        t = QLabel("01 鉴赏镜头参数 (zz_01_Camera)")
         t.setObjectName("secTitle")
         self.chk_en_cam = QCheckBox("生成此分类包")
         self.chk_en_cam.setChecked(True)
         self.chk_en_cam.toggled.connect(lambda v: self.state["camera"].__setitem__("enabled", v))
-        head.addWidget(t)
-        head.addStretch()
-        head.addWidget(self.chk_en_cam)
+        head.addWidget(t, 1)
+        head.addWidget(self.chk_en_cam, 0)
         lay.addLayout(head)
 
         grid = QGridLayout()
@@ -455,24 +503,29 @@ class StarlitMakerWindow(QMainWindow):
         lay.addLayout(grid)
 
         self.sliders["limit_pitch_down"] = SliderRow(
-            "最低俯仰角 LimitPitchDown (°)", -120, 0, 5, -100,
-            lambda v: self._set_cam("limit_pitch_down", v), decimals=0
+            "最低俯仰角 (°)", -120, 0, 5, -100,
+            lambda v: self._set_cam("limit_pitch_down", v), decimals=0,
+            tooltip="S4UPhotoModeConfig.LimitPitchDown",
         )
         self.sliders["limit_pitch_up"] = SliderRow(
-            "最高仰角 LimitPitchUp (°)", 10, 120, 5, 100,
-            lambda v: self._set_cam("limit_pitch_up", v), decimals=0
+            "最高仰角 (°)", 10, 120, 5, 100,
+            lambda v: self._set_cam("limit_pitch_up", v), decimals=0,
+            tooltip="S4UPhotoModeConfig.LimitPitchUp",
         )
         self.sliders["bottom_limit"] = SliderRow(
-            "最低机位高度 CameraLocationLimitBottom", -150, 100, 10, -100,
-            lambda v: self._set_cam("bottom_limit", v), decimals=0
+            "最低机位高度", -150, 100, 10, -100,
+            lambda v: self._set_cam("bottom_limit", v), decimals=0,
+            tooltip="S4UPhotoModeConfig.CameraLocationLimitBottom",
         )
         self.sliders["limit_zoom_max"] = SliderRow(
-            "最大缩放距离 LimitZoomMax", 100, 500, 10, 250,
-            lambda v: self._set_cam("limit_zoom_max", v), decimals=0
+            "最大缩放距离", 100, 500, 10, 250,
+            lambda v: self._set_cam("limit_zoom_max", v), decimals=0,
+            tooltip="S4UPhotoModeConfig.LimitZoomMax",
         )
         self.sliders["focal_length"] = SliderRow(
-            "默认焦距 DefaultFreeFocalLength (mm)", 20, 120, 2, 50,
-            lambda v: self._set_cam("focal_length", v), decimals=0
+            "默认镜头焦距 (mm)", 20, 120, 2, 50,
+            lambda v: self._set_cam("focal_length", v), decimals=0,
+            tooltip="S4UPhotoModeConfig.DefaultFreeFocalLength",
         )
         for k in ("limit_pitch_down", "limit_pitch_up", "bottom_limit", "limit_zoom_max", "focal_length"):
             lay.addWidget(self.sliders[k])
@@ -485,44 +538,57 @@ class StarlitMakerWindow(QMainWindow):
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(10)
 
-        t0 = QLabel("方案与角色绑定")
+        t0 = QLabel("方案与 3D 偶像角色切换")
         t0.setObjectName("secTitle")
         lay.addWidget(t0)
 
         info_box = QFrame()
         info_box.setObjectName("cardBox")
         ib_lay = QVBoxLayout(info_box)
+        ib_lay.setContentsMargins(12, 10, 12, 10)
+        ib_lay.setSpacing(6)
         ib_lay.addWidget(QLabel("方案 / 卡片名称:"))
         self.name_edit = QLineEdit("StarlitCustom")
         self.name_edit.textChanged.connect(lambda s: self.state.__setitem__("name", s.strip() or "StarlitCustom"))
         ib_lay.addWidget(self.name_edit)
-        ib_lay.addWidget(QLabel("目标偶像参考:"))
+
+        ib_lay.addWidget(QLabel("切换当前 3D 偶像 (实时加载原版真脸部 / 眼睛 / 发型):"))
         self.idol_combo = QComboBox()
+        _configure_compact_combo(self.idol_combo, 14)
         self.idol_combo.currentIndexChanged.connect(self._on_idol_combo)
         ib_lay.addWidget(self.idol_combo)
         lay.addWidget(info_box)
 
         head = QHBoxLayout()
-        t = QLabel("02 体型与胸围 (zz_02_Body_Skin.pak)")
+        t = QLabel("02 体型与胸围 (zz_02_Body_Skin)")
         t.setObjectName("secTitle")
         self.chk_en_body = QCheckBox("生成此分类包")
         self.chk_en_body.setChecked(True)
         self.chk_en_body.toggled.connect(lambda v: self.state["body"].__setitem__("enabled", v))
-        head.addWidget(t)
-        head.addStretch()
-        head.addWidget(self.chk_en_body)
+        head.addWidget(t, 1)
+        head.addWidget(self.chk_en_body, 0)
         lay.addLayout(head)
 
         pgrid = QGridLayout()
-        for idx, (lbl, val) in enumerate([("纤细 (0.75x)", 0.75), ("原版标准 (1.0x)", 1.0), ("丰满 (1.35x)", 1.35), ("极致 (1.75x)", 1.75)]):
+        for idx, (lbl, val) in enumerate([
+            ("纤细 (0.75x)", 0.75),
+            ("原版标准 (1.0x)", 1.0),
+            ("丰满 (1.35x)", 1.35),
+            ("极致 (1.75x)", 1.75),
+        ]):
             b = QPushButton(lbl)
             b.clicked.connect(lambda _=False, g=val: self.sliders["glamor_scale"].set_value(g))
             pgrid.addWidget(b, idx // 2, idx % 2)
         lay.addLayout(pgrid)
 
         self.sliders["glamor_scale"] = SliderRow(
-            "胸围形态倍率 (MD_BodyType.glamor — 实时变形 3D 网格)", 0.40, 2.20, 0.05, 1.15,
-            self._on_glamor_changed
+            "胸围形态倍率 (glamor 实时 3D 变形)",
+            0.40,
+            2.20,
+            0.05,
+            1.15,
+            self._on_glamor_changed,
+            tooltip="写入 MD_BodyType.uasset 的 glamor 形态键倍率，并在右侧 3D 视口实时预览变形",
         )
         lay.addWidget(self.sliders["glamor_scale"])
         lay.addStretch()
@@ -535,14 +601,13 @@ class StarlitMakerWindow(QMainWindow):
         lay.setSpacing(10)
 
         head = QHBoxLayout()
-        t = QLabel("03 胸部物理参数 (zz_03_Physics.pak)")
+        t = QLabel("03 胸部物理参数 (zz_03_Physics)")
         t.setObjectName("secTitle")
         self.chk_en_phys = QCheckBox("生成此分类包")
         self.chk_en_phys.setChecked(True)
         self.chk_en_phys.toggled.connect(lambda v: self.state["physics"].__setitem__("enabled", v))
-        head.addWidget(t)
-        head.addStretch()
-        head.addWidget(self.chk_en_phys)
+        head.addWidget(t, 1)
+        head.addWidget(self.chk_en_phys, 0)
         lay.addLayout(head)
 
         pgrid = QGridLayout()
@@ -560,9 +625,15 @@ class StarlitMakerWindow(QMainWindow):
         pgrid.addWidget(btn_test, 1, 1)
         lay.addLayout(pgrid)
 
-        self.sliders["mass_scale"] = SliderRow("质量惯性倍率 (Mass)", 0.4, 2.5, 0.05, 1.20, lambda v: self._set_phys("mass_scale", v))
-        self.sliders["damping_scale"] = SliderRow("阻尼倍率 (LinearDamping 越低晃越久)", 0.2, 2.0, 0.05, 0.75, lambda v: self._set_phys("damping_scale", v))
-        self.sliders["max_velocity_scale"] = SliderRow("最大速度倍率 (MaxLinearVelocity)", 0.5, 2.5, 0.05, 1.20, lambda v: self._set_phys("max_velocity_scale", v))
+        self.sliders["mass_scale"] = SliderRow(
+            "质量惯性倍率 (Mass)", 0.4, 2.5, 0.05, 1.20, lambda v: self._set_phys("mass_scale", v)
+        )
+        self.sliders["damping_scale"] = SliderRow(
+            "阻尼倍率 (越低晃动越持久)", 0.2, 2.0, 0.05, 0.75, lambda v: self._set_phys("damping_scale", v)
+        )
+        self.sliders["max_velocity_scale"] = SliderRow(
+            "最大速度上限倍率", 0.5, 2.5, 0.05, 1.20, lambda v: self._set_phys("max_velocity_scale", v)
+        )
         for k in ("mass_scale", "damping_scale", "max_velocity_scale"):
             lay.addWidget(self.sliders[k])
         lay.addStretch()
@@ -574,27 +645,34 @@ class StarlitMakerWindow(QMainWindow):
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(8)
 
-        t1 = QLabel("👗 本地已装 3D 服装包 — 点击即可在右侧 3D 舞台实时试穿！")
+        t1 = QLabel("👗 官方 108 套原版服装与私服库 — 单击立即 3D 试穿")
         t1.setObjectName("secTitle")
         lay.addWidget(t1)
 
-        self.tryon_cos_list = QListWidget()
-        self.tryon_cos_list.setMinimumHeight(210)
-        self.tryon_cos_list.itemClicked.connect(self._on_tryon_costume_clicked)
-        lay.addWidget(self.tryon_cos_list, 1)
+        search_row = QHBoxLayout()
+        self.cos_search = QLineEdit()
+        self.cos_search.setPlaceholderText("搜索原版服装 (如 cos001, 私服, ゆかた, swimsuit)...")
+        self.cos_search.textChanged.connect(self._populate_official_costumes)
+        btn_scaf = QPushButton("🛠️ 建移植脚手架")
+        btn_scaf.setToolTip("为当前选中的官方服装槽位生成新 Mod 移植目录脚手架")
+        btn_scaf.clicked.connect(self._on_create_scaffold_btn)
+        search_row.addWidget(self.cos_search, 1)
+        search_row.addWidget(btn_scaf, 0)
+        lay.addLayout(search_row)
 
-        t2 = QLabel("📋 官方 108 套服装槽位库（双击创建新服装移植脚手架）")
+        self.official_cos_list = QListWidget()
+        self.official_cos_list.setMinimumHeight(210)
+        self.official_cos_list.itemClicked.connect(self._on_official_costume_clicked)
+        lay.addWidget(self.official_cos_list, 1)
+
+        t2 = QLabel("🧩 本地 ~mods 已装服装包 — 单击试穿 Mod 服装")
         t2.setObjectName("secTitle")
         lay.addWidget(t2)
 
-        self.cos_search = QLineEdit()
-        self.cos_search.setPlaceholderText("搜索服装 ID / 日文 / 英文名 (如 cos019, 私服, ゆかた)...")
-        self.cos_search.textChanged.connect(self._populate_official_costumes)
-        lay.addWidget(self.cos_search)
-
-        self.official_cos_list = QListWidget()
-        self.official_cos_list.itemDoubleClicked.connect(self._on_create_scaffold_from_item)
-        lay.addWidget(self.official_cos_list, 1)
+        self.tryon_cos_list = QListWidget()
+        self.tryon_cos_list.setMinimumHeight(180)
+        self.tryon_cos_list.itemClicked.connect(self._on_tryon_costume_clicked)
+        lay.addWidget(self.tryon_cos_list, 1)
         return w
 
     def _build_hair_face_page(self) -> QWidget:
@@ -603,26 +681,27 @@ class StarlitMakerWindow(QMainWindow):
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(8)
 
-        t1 = QLabel("💇 本地 3D 发型与脸部包 — 点击切换右侧 3D 发型预览")
-        t1.setObjectName("secTitle")
-        lay.addWidget(t1)
-
-        self.tryon_hair_list = QListWidget()
-        self.tryon_hair_list.setMaximumHeight(160)
-        self.tryon_hair_list.itemClicked.connect(self._on_tryon_hair_clicked)
-        lay.addWidget(self.tryon_hair_list)
-
-        t2 = QLabel("🎤 35 位偶像资产路径与关联 Mod 查询")
+        t2 = QLabel("🎤 35 位原版偶像 — 单击立即切换右侧 3D 人物真脸部与发型")
         t2.setObjectName("secTitle")
         lay.addWidget(t2)
 
         self.idol_search = QLineEdit()
-        self.idol_search.setPlaceholderText("搜索偶像 (如 天海春香, 雪歩, chr0105)...")
+        self.idol_search.setPlaceholderText("搜索偶像 (如 天海春香, 菊地真, 雪歩, chr0106)...")
         self.idol_search.textChanged.connect(self._populate_idols_list)
         lay.addWidget(self.idol_search)
 
         self.idols_list = QListWidget()
+        self.idols_list.itemClicked.connect(self._on_idol_list_clicked)
         lay.addWidget(self.idols_list, 1)
+
+        t1 = QLabel("💇 本地 ~mods 发型替换包 — 单击叠加试戴 Mod 发型")
+        t1.setObjectName("secTitle")
+        lay.addWidget(t1)
+
+        self.tryon_hair_list = QListWidget()
+        self.tryon_hair_list.setMaximumHeight(150)
+        self.tryon_hair_list.itemClicked.connect(self._on_tryon_hair_clicked)
+        lay.addWidget(self.tryon_hair_list)
         return w
 
     def _build_system_page(self) -> QWidget:
@@ -632,20 +711,19 @@ class StarlitMakerWindow(QMainWindow):
         lay.setSpacing(10)
 
         head = QHBoxLayout()
-        t = QLabel("06 系统与舞台解锁 (zz_06_System_UI.pak)")
+        t = QLabel("06 系统与舞台解锁 (zz_06_System_UI)")
         t.setObjectName("secTitle")
         self.chk_en_sys = QCheckBox("生成此分类包")
         self.chk_en_sys.setChecked(False)
         self.chk_en_sys.toggled.connect(lambda v: self.state["system_ui"].__setitem__("enabled", v))
-        head.addWidget(t)
-        head.addStretch()
-        head.addWidget(self.chk_en_sys)
+        head.addWidget(t, 1)
+        head.addWidget(self.chk_en_sys, 0)
         lay.addLayout(head)
 
         for key, title in [
-            ("skip_logo", "跳过启动片头 Logo 与健康提示 (WBP_HeadsUp / WBP_Logo)"),
-            ("unlock_stage", "解锁全部舞台与组曲舞台限制 (MD_StageLocation)"),
-            ("extra_options", "扩展游戏设置菜单隐藏参数 (MD_OptionSet)"),
+            ("skip_logo", "跳过启动片头 Logo 与提示 (WBP_Logo)"),
+            ("unlock_stage", "解锁全部舞台与组曲限制 (MD_StageLocation)"),
+            ("extra_options", "扩展游戏设置隐藏参数 (MD_OptionSet)"),
         ]:
             box = QFrame()
             box.setObjectName("cardBox")
@@ -665,13 +743,12 @@ class StarlitMakerWindow(QMainWindow):
         lay.setSpacing(8)
 
         top = QHBoxLayout()
-        t = QLabel("🃏 PNG 人物/方案卡片库（双击读卡，或直接把 .png 拖进窗口）")
+        t = QLabel("🃏 PNG 人物卡片库（双击读卡，或拖入 .png）")
         t.setObjectName("secTitle")
         btn_ref = QPushButton("刷新")
         btn_ref.clicked.connect(self._reload_cards_list)
-        top.addWidget(t)
-        top.addStretch()
-        top.addWidget(btn_ref)
+        top.addWidget(t, 1)
+        top.addWidget(btn_ref, 0)
         lay.addLayout(top)
 
         self.cards_list = QListWidget()
@@ -687,13 +764,12 @@ class StarlitMakerWindow(QMainWindow):
         lay.setSpacing(8)
 
         top = QHBoxLayout()
-        t = QLabel("🧩 ~mods 6 大类管理器（双击切换启用 / 禁用）")
+        t = QLabel("🧩 ~mods 6 大类管理器（双击启用/禁用）")
         t.setObjectName("secTitle")
         btn_ref = QPushButton("重新扫描")
         btn_ref.clicked.connect(self._refresh_all_data)
-        top.addWidget(t)
-        top.addStretch()
-        top.addWidget(btn_ref)
+        top.addWidget(t, 1)
+        top.addWidget(btn_ref, 0)
         lay.addLayout(top)
 
         flt = QHBoxLayout()
@@ -712,7 +788,7 @@ class StarlitMakerWindow(QMainWindow):
         return w
 
     # ------------------------------------------------------------------
-    # Data Loading & Real 3D Model Extraction
+    # Data Loading & Real 3D Idol + Costume Extraction
     # ------------------------------------------------------------------
     def _refresh_all_data(self) -> None:
         if not self.mods_dir.exists():
@@ -721,16 +797,18 @@ class StarlitMakerWindow(QMainWindow):
         self.asset_db = enrich_catalog_with_mods(self.catalog_data)
 
         self.status_lbl.setText(
-            f"已整理 6 大类 ~mods: 启用 {self.catalog_data['enabled_mods']}/{self.catalog_data['total_mods']}  |  "
-            f"待消解冲突: {self.catalog_data['conflict_count']}"
+            f"~mods 启用 {self.catalog_data['enabled_mods']}/{self.catalog_data['total_mods']} | "
+            f"冲突 {self.catalog_data['conflict_count']}"
         )
 
-        # Populate idol combo
-        self.idol_combo.blockSignals(True)
+        self._syncing_idol_ui = True
         self.idol_combo.clear()
+        self.header_idol_combo.clear()
         for idol in self.asset_db["idols"]:
-            self.idol_combo.addItem(f"{idol['name_jp']} ({idol['id']}) — {idol['group']}", idol["id"])
-        self.idol_combo.blockSignals(False)
+            label = f"{idol['name_jp']} ({idol['id']}) — {idol['group']}"
+            self.idol_combo.addItem(label, idol["id"])
+            self.header_idol_combo.addItem(label, idol["id"])
+        self._syncing_idol_ui = False
 
         self._populate_tryon_lists()
         self._populate_official_costumes()
@@ -744,49 +822,141 @@ class StarlitMakerWindow(QMainWindow):
         for m in self.catalog_data.get("mods", []):
             size_mb = m["size_bytes"] / 1e6
             if size_mb > 55:
-                continue  # Keep instant click-to-preview fast (<0.5s)
+                continue
             keys_low = " ".join(m.get("asset_keys", [])).lower()
             if "sk_chr_body_" in keys_low:
-                it = QListWidgetItem(f"👗 {Path(m['rel_path']).stem}  ({size_mb:.1f} MB) — {m['summary_zh']}")
+                it = QListWidgetItem(f"👗 {Path(m['rel_path']).stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
                 it.setData(Qt.ItemDataRole.UserRole, m["abs_path"])
                 self.tryon_cos_list.addItem(it)
             if "sk_chr_" in keys_low and "hair" in keys_low:
-                it = QListWidgetItem(f"💇 {Path(m['rel_path']).stem}  ({size_mb:.1f} MB) — {m['summary_zh']}")
+                it = QListWidgetItem(f"💇 {Path(m['rel_path']).stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
                 it.setData(Qt.ItemDataRole.UserRole, m["abs_path"])
                 self.tryon_hair_list.addItem(it)
 
+    def _idol_display_name(self, idol_id: str) -> str:
+        for idol in self.asset_db.get("idols", []):
+            if idol["id"].lower() == idol_id.lower():
+                return f"{idol['name_jp']} ({idol['id']})"
+        return idol_id
+
+    def _update_viewport_scene(self) -> None:
+        use_bridge = self._current_face_model is None
+        self.viewport.set_scene_models(
+            body_model=self._current_body_model,
+            hair_model=self._current_hair_model,
+            face_model=self._current_face_model,
+            add_head_bridge=use_bridge,
+            cache_dir=self.extractor.cache_root,
+        )
+        b_verts = sum(len(p.positions) for p in (self._current_body_model.primitives if self._current_body_model else []) if not p.is_outline)
+        f_verts = sum(len(p.positions) for p in (self._current_face_model.primitives if self._current_face_model else []) if not p.is_outline)
+        h_verts = sum(len(p.positions) for p in (self._current_hair_model.primitives if self._current_hair_model else []) if not p.is_outline)
+        idol_txt = self._idol_display_name(self.state["idol_id"])
+        cos_txt = self._current_costume_label or "未加载"
+        self.mesh_info_lbl.setText(f"3D 实时渲染: {idol_txt} + {cos_txt} ({b_verts + f_verts + h_verts:,} 顶点)")
+
     def _autoload_initial_3d_character(self) -> None:
-        """Automatically extract & display a real 3D Starlit Season idol costume + hair on startup."""
+        """Load real 3D Haruka Amami (chr0101) face/eyes/hair + Colorful Session (cos001A) stage dress on startup."""
         try:
+            if self.extractor.can_read_retail_paks:
+                self.load_retail_idol_3d("chr0101", refresh_scene=False)
+                self.load_official_costume_3d("cos001A")
+                return
+
+            # Fallback if retail paks are unavailable
             self._shared_bank = self.extractor.ensure_shared_skin_and_hair(self.mods_dir)
+            self._current_skin_png = self._shared_bank.get("skin_png")
             if self._shared_bank.get("hair_gltf"):
                 self._current_hair_model = load_gltf_model(
                     self._shared_bank["hair_gltf"],
                     uasset_path=self._shared_bank.get("hair_uasset"),
-                    fallback_skin_png=self._shared_bank.get("skin_png"),
+                    fallback_skin_png=self._current_skin_png,
                 )
-
-            # Pick a clean full-clothed default costume first (e.g. cos021 tshirt-pants or Sexy Spy or Marchen Lily)
-            preferred = ["marchen lily", "sexy spy", "cos008", "cos021 tshirt-pants"]
-            chosen_pak: Path | None = None
-            all_cands: list[Path] = []
-            for i in range(self.tryon_cos_list.count()):
-                p = Path(self.tryon_cos_list.item(i).data(Qt.ItemDataRole.UserRole))
-                all_cands.append(p)
-            for pref in preferred:
-                for p in all_cands:
-                    if pref in p.stem.lower():
-                        chosen_pak = p
-                        break
-                if chosen_pak:
-                    break
-            if not chosen_pak and all_cands:
-                chosen_pak = all_cands[0]
-
-            if chosen_pak:
-                self.load_costume_pak_3d(chosen_pak)
+            if self.tryon_cos_list.count() > 0:
+                first_pak = Path(self.tryon_cos_list.item(0).data(Qt.ItemDataRole.UserRole))
+                self.load_costume_pak_3d(first_pak)
         except Exception as exc:
             self.mesh_info_lbl.setText(f"3D 预加载提示: {exc}")
+
+    def _sync_idol_selectors(self, idol_id: str) -> None:
+        self._syncing_idol_ui = True
+        try:
+            for cb in (self.idol_combo, self.header_idol_combo):
+                idx = cb.findData(idol_id)
+                if idx >= 0 and cb.currentIndex() != idx:
+                    cb.setCurrentIndex(idx)
+            for row in range(self.idols_list.count()):
+                it = self.idols_list.item(row)
+                if it.data(Qt.ItemDataRole.UserRole) == idol_id:
+                    self.idols_list.setCurrentRow(row)
+                    break
+        finally:
+            self._syncing_idol_ui = False
+
+    def load_retail_idol_3d(self, idol_id: str, refresh_scene: bool = True) -> None:
+        """Extract & bind an idol's real 3D face, eyes, hair, and body skin tone from retail Paks."""
+        cid = idol_id.strip().lower()
+        self.state["idol_id"] = cid
+        self._sync_idol_selectors(cid)
+        if not self.extractor.can_read_retail_paks:
+            return
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            info = self.extractor.extract_retail_idol(cid)
+            self._current_skin_png = info.get("skin_png")
+            if info.get("face_gltf"):
+                self._current_face_model = load_gltf_model(
+                    info["face_gltf"],
+                    fallback_skin_png=self._current_skin_png,
+                )
+            if info.get("hair_gltf"):
+                self._current_hair_model = load_gltf_model(
+                    info["hair_gltf"],
+                    fallback_skin_png=self._current_skin_png,
+                )
+                self.state["active_hair_pak"] = ""
+            # Update skin texture on currently worn body model so body & face skin match seamlessly
+            if self._current_body_model and self._current_skin_png:
+                for prim in self._current_body_model.primitives:
+                    if prim.is_skin:
+                        prim.texture_path = self._current_skin_png
+            if refresh_scene:
+                # If currently wearing another idol's personal casual outfit (priv_001_chrXXXX), switch casual outfit too
+                cur_cos = str(self.state.get("active_costume_id", ""))
+                if cur_cos.startswith("priv_001_chr") and cid not in cur_cos:
+                    cand_priv = f"priv_001_{cid}_a_01"
+                    if any(c["id"] == cand_priv for c in self.asset_db.get("costumes", [])):
+                        self.load_official_costume_3d(cand_priv)
+                        return
+                self._update_viewport_scene()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def load_official_costume_3d(self, costume_id: str) -> None:
+        """Extract & render any of the 108 official stage or casual costumes from retail Paks."""
+        if not self.extractor.can_read_retail_paks:
+            QMessageBox.information(self, "提示", "当前未检测到原版 Paks 密钥配置，请点击下方 ~mods 已装服装包进行 3D 试穿。")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            info = self.extractor.extract_retail_costume(costume_id)
+            target_gltf = info.get("body_gltf")
+            if not target_gltf:
+                QMessageBox.warning(self, "未找到网格", f"未在原版包中找到服装槽位 {costume_id} 的 3D 网格。")
+                return
+            self._current_body_model = load_gltf_model(
+                target_gltf,
+                fallback_skin_png=self._current_skin_png,
+                variant_letter=info.get("variant_letter", ""),
+            )
+            self.state["active_costume_id"] = costume_id
+            self.state["active_costume_pak"] = ""
+            cos_meta = next((c for c in self.asset_db.get("costumes", []) if c["id"] == costume_id), None)
+            self._current_costume_label = f"{costume_id} {cos_meta['name_jp']}" if cos_meta else costume_id
+            self._update_viewport_scene()
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def load_costume_pak_3d(self, pak_path: Path) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -801,19 +971,25 @@ class StarlitMakerWindow(QMainWindow):
             self._current_body_model = load_gltf_model(
                 target_gltf,
                 uasset_path=uasset,
-                fallback_skin_png=self._shared_bank.get("skin_png"),
+                fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
             )
             self.state["active_costume_pak"] = pak_path.name
-            total_verts = sum(len(p.positions) for p in self._current_body_model.primitives if not p.is_outline)
-            self.viewport.set_scene_models(
-                self._current_body_model,
-                self._current_hair_model,
-                add_head_bridge=True,
-                cache_dir=self.extractor.cache_root,
-            )
-            self.mesh_info_lbl.setText(f"当前 3D 渲染: {pak_path.stem} ({total_verts:,} 顶点 + 真贴图)")
+            self.state["active_costume_id"] = ""
+            self._current_costume_label = f"Mod:{pak_path.stem}"
+            self._update_viewport_scene()
         finally:
             QApplication.restoreOverrideCursor()
+
+    def _tryon_current_idol_casual(self) -> None:
+        cid = str(self.state.get("idol_id", "chr0101")).lower()
+        target_priv = f"priv_001_{cid}_a_01"
+        if any(c["id"] == target_priv for c in self.asset_db.get("costumes", [])):
+            self.load_official_costume_3d(target_priv)
+
+    def _on_official_costume_clicked(self, item: QListWidgetItem) -> None:
+        cid = item.data(Qt.ItemDataRole.UserRole)
+        if cid:
+            self.load_official_costume_3d(str(cid))
 
     def _on_tryon_costume_clicked(self, item: QListWidgetItem) -> None:
         pak_path = Path(item.data(Qt.ItemDataRole.UserRole))
@@ -834,15 +1010,10 @@ class StarlitMakerWindow(QMainWindow):
             self._current_hair_model = load_gltf_model(
                 hg,
                 uasset_path=info["uasset_map"].get(hg.stem),
-                fallback_skin_png=self._shared_bank.get("skin_png"),
+                fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
             )
             self.state["active_hair_pak"] = pak_path.name
-            self.viewport.set_scene_models(
-                self._current_body_model,
-                self._current_hair_model,
-                add_head_bridge=True,
-                cache_dir=self.extractor.cache_root,
-            )
+            self._update_viewport_scene()
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -850,10 +1021,11 @@ class StarlitMakerWindow(QMainWindow):
         fp, _ = QFileDialog.getOpenFileName(self, "选择外部 glTF 3D 模型", str(self.repo_root), "glTF Model (*.gltf)")
         if not fp:
             return
-        mdl = load_gltf_model(Path(fp), fallback_skin_png=self._shared_bank.get("skin_png"))
+        mdl = load_gltf_model(Path(fp), fallback_skin_png=self._current_skin_png)
         self._current_body_model = mdl
-        self.viewport.set_scene_models(mdl, None, add_head_bridge=False)
-        self.mesh_info_lbl.setText(f"当前外部 3D 模型: {Path(fp).name}")
+        self._current_costume_label = Path(fp).name
+        self.viewport.set_scene_models(mdl, None, face_model=None, add_head_bridge=False)
+        self.mesh_info_lbl.setText(f"外部 3D 模型: {Path(fp).name}")
 
     # ------------------------------------------------------------------
     # List Populators & Parameter Callbacks
@@ -865,8 +1037,8 @@ class StarlitMakerWindow(QMainWindow):
             hay = f"{c['id']} {c['name_jp']} {c['name_en']} {c['ue4_folder']}".lower()
             if q and q not in hay:
                 continue
-            occ = f" [已占用:{len(c['matched_mods'])}]" if c["matched_mods"] else " [空闲]"
-            it = QListWidgetItem(f"{c['id']}  |  {c['name_jp']} ({c['name_en']}){occ}")
+            occ = f" [Mod占用:{len(c['matched_mods'])}]" if c["matched_mods"] else ""
+            it = QListWidgetItem(f"👗 {c['id']} | {c['name_jp']} ({c['name_en']}){occ}")
             it.setData(Qt.ItemDataRole.UserRole, c["id"])
             self.official_cos_list.addItem(it)
 
@@ -877,7 +1049,9 @@ class StarlitMakerWindow(QMainWindow):
             hay = f"{i['id']} {i['name_jp']} {i['name_en']} {i['group']}".lower()
             if q and q not in hay:
                 continue
-            self.idols_list.addItem(f"{i['id']} | {i['name_jp']} ({i['name_en']}) [{i['group']}] -> {i['ue4_hair_path']}")
+            it = QListWidgetItem(f"🎤 {i['id']} | {i['name_jp']} ({i['name_en']}) — {i['group']}")
+            it.setData(Qt.ItemDataRole.UserRole, i["id"])
+            self.idols_list.addItem(it)
 
     def _populate_mods_list(self) -> None:
         self.mods_list.clear()
@@ -904,14 +1078,35 @@ class StarlitMakerWindow(QMainWindow):
         toggle_mod(self.mods_dir, rel_path, not enabled)
         self._refresh_all_data()
 
-    def _on_create_scaffold_from_item(self, item: QListWidgetItem) -> None:
-        cid = item.data(Qt.ItemDataRole.UserRole)
+    def _on_create_scaffold_btn(self) -> None:
+        item = self.official_cos_list.currentItem()
+        if not item:
+            QMessageBox.information(self, "请先选择槽位", "请先在下方官方 108 套服装列表中单击选中一个目标槽位。")
+            return
+        cid = str(item.data(Qt.ItemDataRole.UserRole))
         res = create_costume_mod_scaffold(self.work_dir, f"Custom_{cid}", cid)
         QMessageBox.information(self, "新服装脚手架已创建", f"槽位: {cid}\n目录:\n{res['staging_root']}")
 
     def _on_idol_combo(self, idx: int) -> None:
-        if idx >= 0:
-            self.state["idol_id"] = self.idol_combo.itemData(idx)
+        if self._syncing_idol_ui or idx < 0:
+            return
+        cid = str(self.idol_combo.itemData(idx))
+        if cid:
+            self.load_retail_idol_3d(cid)
+
+    def _on_header_idol_combo(self, idx: int) -> None:
+        if self._syncing_idol_ui or idx < 0:
+            return
+        cid = str(self.header_idol_combo.itemData(idx))
+        if cid:
+            self.load_retail_idol_3d(cid)
+
+    def _on_idol_list_clicked(self, item: QListWidgetItem) -> None:
+        if self._syncing_idol_ui:
+            return
+        cid = str(item.data(Qt.ItemDataRole.UserRole) or "")
+        if cid:
+            self.load_retail_idol_3d(cid)
 
     def _on_glamor_changed(self, val: float) -> None:
         self.state["body"]["glamor_scale"] = val
@@ -959,7 +1154,6 @@ class StarlitMakerWindow(QMainWindow):
     def _compose_card_cover_png(self) -> bytes:
         snap = self.viewport.capture_card_qimage()
         sw, sh = snap.width(), snap.height()
-        # Crop center portrait 3:4
         target_w = min(sw, int(sh * 0.75))
         cropped = snap.copy((sw - target_w) // 2, 0, target_w, sh).scaled(
             420, 560, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation
@@ -1006,6 +1200,10 @@ class StarlitMakerWindow(QMainWindow):
     def _apply_loaded_card(self, card: dict[str, Any]) -> None:
         if "name" in card:
             self.name_edit.setText(str(card["name"]))
+        if "idol_id" in card and card["idol_id"]:
+            self.load_retail_idol_3d(str(card["idol_id"]))
+        if card.get("active_costume_id"):
+            self.load_official_costume_3d(str(card["active_costume_id"]))
         for sec in ("camera", "body", "physics", "system_ui"):
             if sec in card and isinstance(card[sec], dict):
                 self.state[sec].update(card[sec])
@@ -1050,9 +1248,9 @@ class StarlitMakerWindow(QMainWindow):
                 self._import_card_path(p)
                 break
             if p.suffix.lower() == ".gltf":
-                mdl = load_gltf_model(p, fallback_skin_png=self._shared_bank.get("skin_png"))
+                mdl = load_gltf_model(p, fallback_skin_png=self._current_skin_png)
                 self._current_body_model = mdl
-                self.viewport.set_scene_models(mdl, None, add_head_bridge=False)
+                self.viewport.set_scene_models(mdl, None, face_model=None, add_head_bridge=False)
                 break
 
     # ------------------------------------------------------------------
