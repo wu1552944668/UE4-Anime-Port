@@ -182,10 +182,31 @@ def _normalize_kk_hair_mesh(pos: np.ndarray) -> np.ndarray:
     p = pos.copy()
     ymax = float(p[:, 1].max())
     if ymax > 0.85:
-        p[:, 1] -= 1.50
-    p *= 0.94
-    p[:, 2] += 0.018
+        p[:, 1] -= 1.455
+    p *= 0.96
+    p[:, 2] += 0.014
     return p
+
+
+def _convert_kk_hair_mask_to_albedo(src_png: Path, dst_png: Path) -> Path:
+    """Convert Koikatsu's RGB channel-packed hair shader mask (R=strand shade, G=gloss highlight,
+    B=root mask, A=alpha) into a clean anime chestnut albedo PNG (zero neon-green artifacts!)."""
+    with Image.open(src_png) as im:
+        arr = np.asarray(im.convert("RGBA"), dtype=np.float32) / 255.0
+    r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+    # Detect channel-packed mask (green channel >> red/blue, typical Koikatsu hair gloss mask)
+    if float(g.mean()) > float(r.mean()) * 1.15 or float((g - r).max()) > 0.35:
+        # Synthesize clean anime strand shading from R (or luminance) + soft highlight from G
+        shade = np.clip(0.58 + 0.34 * r + 0.16 * g, 0.35, 1.0)
+        out = np.zeros_like(arr)
+        out[..., 0] = np.clip(0.68 * shade + 0.10 * g, 0.0, 1.0)
+        out[..., 1] = np.clip(0.45 * shade + 0.08 * g, 0.0, 1.0)
+        out[..., 2] = np.clip(0.39 * shade + 0.07 * g, 0.0, 1.0)
+        out[..., 3] = a
+        Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(str(dst_png))
+    else:
+        Image.fromarray(np.clip(arr * 255.0, 0, 255).astype(np.uint8), mode="RGBA").save(str(dst_png))
+    return dst_png
 
 
 def extract_koikatsu_hair_bundles(
@@ -314,10 +335,10 @@ def extract_koikatsu_hair_bundles(
             out_gltf = item_dir / f"{item_id}.gltf"
             write_simple_gltf(out_gltf, pos_all, nrm_all, uv_all, idx_all, material_name=f"MI_kk_hair_{grp}")
 
-            # Copy a soft neutral anime hair base texture if bundle had none (so HSV recolor works cleanly!)
+            # Convert Koikatsu channel-packed mask texture into clean anime hair albedo PNG
             tex_dst = item_dir / f"T_kk_hair_{item_id}.png"
             if bundle_tex_png and bundle_tex_png.exists():
-                Image.open(bundle_tex_png).convert("RGBA").save(str(tex_dst))
+                _convert_kk_hair_mask_to_albedo(bundle_tex_png, tex_dst)
             else:
                 # Subtle vertical anime hair strand gradient in warm chestnut (cleanly recolorable via HSV!)
                 grad = np.zeros((256, 256, 4), dtype=np.uint8)
