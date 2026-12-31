@@ -856,7 +856,11 @@ class StarlitMakerWindow(QMainWindow):
         btn_scaf = QPushButton("🛠️ 建脚手架")
         btn_scaf.setToolTip("为当前选中的官方服装槽位生成新 Mod 移植目录脚手架")
         btn_scaf.clicked.connect(self._on_create_scaffold_btn)
+        btn_off_thumb = QPushButton("🖼️ 补图")
+        btn_off_thumb.setToolTip("为缺少官方图标的私服/原版服装自动渲染真实 3D 缩略图")
+        btn_off_thumb.clicked.connect(self._on_prewarm_official_icons_btn)
         search_row.addWidget(self.cos_search, 1)
+        search_row.addWidget(btn_off_thumb, 0)
         search_row.addWidget(btn_scaf, 0)
         ol.addLayout(search_row)
 
@@ -1708,23 +1712,71 @@ class StarlitMakerWindow(QMainWindow):
             for p in icon_root.rglob("*.png"):
                 icon_map[p.stem.lower()] = p
 
-        for c in self.asset_db.get("costumes", []):
+        # Show stage costumes (cos*) first, followed by personal casual outfits (priv_*)
+        ordered = sorted(
+            self.asset_db.get("costumes", []),
+            key=lambda c: (1 if str(c["id"]).lower().startswith("priv_") else 0, str(c["id"]).lower()),
+        )
+
+        for c in ordered:
             hay = f"{c['id']} {c['name_jp']} {c['name_en']} {c['ue4_folder']}".lower()
             if q and q not in hay:
                 continue
             cid = c["id"]
-            short_jp = c["name_jp"] if len(c["name_jp"]) <= 9 else (c["name_jp"][:8] + "…")
-            occ = f" [{len(c['matched_mods'])}Mod]" if c["matched_mods"] else ""
-            it = QListWidgetItem(f"{cid}\n{short_jp}{occ}")
+            clow = cid.lower()
+            short_jp = c["name_jp"] if len(c["name_jp"]) <= 8 else (c["name_jp"][:7] + "…")
+            short_id = cid if not clow.startswith("priv_") else clow.replace("priv_001_", "").replace("_a_01", "")
+            it = QListWidgetItem(f"{short_jp}\n{short_id}")
             it.setToolTip(f"{cid} | {c['name_jp']} ({c['name_en']})\n槽位路径: {c['ue4_content_path']}")
             it.setData(Qt.ItemDataRole.UserRole, cid)
-            ip = icon_map.get(f"wdt_{cid.lower()}") or icon_map.get(f"wdt_{cid.lower()[:6]}a")
+            ip = (
+                icon_map.get(clow)
+                or icon_map.get(f"wdt_{clow}")
+                or icon_map.get(f"wdt_{clow[:6]}a")
+                or icon_map.get(f"wdt_{clow[:6]}")
+            )
             if ip and ip.exists():
                 it.setIcon(QIcon(QPixmap(str(ip))))
             else:
-                it.setIcon(self._placeholder_card_icon(cid, size=(102, 102)))
+                it.setIcon(self._placeholder_card_icon(short_jp, size=(94, 94)))
             self.official_cos_list.addItem(it)
-            self.official_cos_list.addItem(it)
+
+    def _prewarm_missing_official_icons(self) -> int:
+        """Render real 3D thumbnails for any official costumes (e.g. 35 casual outfits) lacking WDT_ game icons."""
+        icon_root = self.extractor.cache_root / "official_icons"
+        icon_root.mkdir(parents=True, exist_ok=True)
+        existing = {p.stem.lower() for p in icon_root.rglob("*.png")}
+        generated = 0
+        self._current_pose = "idol_idle"
+        self.viewport.set_view_preset("full")
+        for c in self.asset_db.get("costumes", []):
+            cid = str(c["id"])
+            clow = cid.lower()
+            if clow in existing or f"wdt_{clow}" in existing or f"wdt_{clow[:6]}a" in existing or f"wdt_{clow[:6]}" in existing:
+                continue
+            out_p = icon_root / f"{clow}.png"
+            try:
+                # For priv_001_chrXXXX_a_01, switch to that idol so the thumbnail shows her in her own casual outfit!
+                if clow.startswith("priv_001_chr"):
+                    idol_id = clow.split("_")[2]
+                    self.load_retail_idol_3d(idol_id, refresh_scene=False)
+                self.load_official_costume_3d(cid)
+                QApplication.processEvents()
+                self._capture_current_viewport_thumb(out_p)
+                if out_p.exists():
+                    generated += 1
+            except Exception:
+                continue
+        self.load_retail_idol_3d("chr0101", refresh_scene=False)
+        self.load_official_costume_3d("cos001A")
+        self._populate_official_costumes()
+        return generated
+
+    def _on_prewarm_official_icons_btn(self) -> None:
+        self.lbl_3d_status.setText("正在为缺少官方图标的原版/私服渲染真实 3D 缩略图...")
+        QApplication.processEvents()
+        cnt = self._prewarm_missing_official_icons()
+        QMessageBox.information(self, "官方缩略图已补全", f"本次共渲染补全了 {cnt} 张官方/私服 3D 缩略图。")
 
     def _populate_idols_list(self) -> None:
         self.idols_list.clear()

@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test-view", default="", help="Optional camera preset (full/upper/face/low/back) for self-test.")
     parser.add_argument("--self-test-tab", type=int, default=-1, help="Optional nav tab index (0..7) for self-test.")
     parser.add_argument("--prewarm-mod-thumbs", action="store_true", help="Pre-render 3D thumbnails for all local mod costume cards.")
+    parser.add_argument("--prewarm-official-thumbs", action="store_true", help="Pre-render 3D thumbnails for official costumes lacking WDT icons.")
     args = parser.parse_args(argv)
 
     app = QApplication(sys.argv[:1])
@@ -39,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test_view:
         win.viewport.set_view_preset(args.self_test_view)
 
-    if args.prewarm_mod_thumbs or args.self_test_screenshot:
+    if args.prewarm_mod_thumbs or args.prewarm_official_thumbs or args.self_test_screenshot:
         out_path = Path(args.self_test_screenshot) if args.self_test_screenshot else None
         if out_path:
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
                 cnt = win._generate_all_mod_thumbnails(silent=True)
                 print(f"[PREWARM] Generated {cnt} real 3D mod costume thumbnails.")
                 win.load_official_costume_3d("cos001A")
+            if args.prewarm_official_thumbs:
+                cnt2 = win._prewarm_missing_official_icons()
+                print(f"[PREWARM] Generated {cnt2} real 3D official costume thumbnails.")
+                win.costume_tabs.setCurrentIndex(1)
             win.viewport.update()
             app.processEvents()
             if out_path:
