@@ -743,6 +743,12 @@ class StarlitGLViewport(QOpenGLWidget):
             self.update()
 
     def capture_card_qimage(self) -> QImage:
+        if self._gl_ready:
+            self.makeCurrent()
+            self.paintGL()
+            GL.glFinish()
+            self.doneCurrent()
+        self.repaint()
         return self.grabFramebuffer()
 
     # ------------------------------------------------------------------

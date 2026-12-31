@@ -144,7 +144,7 @@ def _unpack_single_pak_to_workspace(
             if is_custom_c_slot:
                 short_code = slot_low.replace("chr_body_", "")
                 base_id = f"pack300_{short_code}"
-                disp_name = f"合集 #{short_code.upper()}"
+                disp_name = f"#{short_code.upper()}"
                 group_tag = "pack300"
             else:
                 short_slot = slot_low.replace("chr_body_", "")
