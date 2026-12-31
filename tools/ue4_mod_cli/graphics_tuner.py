@@ -17,6 +17,39 @@ SECTION_BEGIN = "; === UE4-ANIME-PORT GRAPHICS PRESET BEGIN ==="
 SECTION_END = "; === UE4-ANIME-PORT GRAPHICS PRESET END ==="
 
 GRAPHICS_PRESETS: dict[str, dict[str, Any]] = {
+    "dldsr_225_4k": {
+        "label": "DLDSR 2.25x AI 超分 (3840×2400 独占全屏)",
+        "screen_percentage": 100,
+        "width": 3840,
+        "height": 2400,
+        "fullscreen_mode": 0,
+        "lines": [
+            "[SystemSettings]",
+            "r.ScreenPercentage=100",
+            "r.DefaultFeature.AntiAliasing=2",
+            "r.TemporalAA.Upsampling=0",
+            "r.TemporalAACurrentFrameWeight=0.25",
+            "r.TemporalAASamples=8",
+            "r.TemporalAACatmullRom=1",
+            "r.Tonemapper.Sharpen=0.35",
+            "r.SceneColorFringeQuality=0",
+            "r.MotionBlurQuality=0",
+            "r.MaxAnisotropy=16",
+            "r.MipMapLODBias=-0.5",
+            "r.Streaming.PoolSize=8192",
+            "r.Streaming.LimitPoolSizeToVRAM=0",
+            "r.Streaming.FullyLoadUsedTextures=1",
+            "r.Shadow.MaxResolution=4096",
+            "r.Shadow.MaxCSMResolution=4096",
+            "r.Shadow.CSM.MaxCascades=4",
+            "r.Shadow.DistanceScale=1.5",
+            "r.ViewDistanceScale=2.0",
+            "r.SkeletalMeshLODBias=-1",
+            "r.StaticMeshLODDistanceScale=0.5",
+            "r.BloomQuality=5",
+            "r.AmbientOcclusionLevels=3",
+        ],
+    },
     "rtx_4k_ultra": {
         "label": "RTX 4K 超采样 (2560×1600 @ 150%)",
         "screen_percentage": 150,
@@ -268,14 +301,19 @@ def apply_real_game_graphics_preset(
 ) -> dict[str, Any]:
     """End-to-end real-game graphics upgrade: HiDPI + Discrete GPU + GameUserSettings + Engine.ini."""
     cfg_dir = config_dir or default_starlit_config_dir()
+    meta = GRAPHICS_PRESETS[preset_key]
+    eff_w = int(meta.get("width", width))
+    eff_h = int(meta.get("height", height))
+    eff_fs = int(meta.get("fullscreen_mode", 1))
     exes = discover_starlit_executables(extra_game_root=extra_game_root)
     dpi_applied = apply_windows_dpi_and_gpu_flags(exes)
-    gus_path = update_game_user_settings_ini(cfg_dir, width=width, height=height, fullscreen_mode=1)
+    gus_path = update_game_user_settings_ini(cfg_dir, width=eff_w, height=eff_h, fullscreen_mode=eff_fs)
     eng_path = update_engine_ini_preset(cfg_dir, preset_key=preset_key)
     return {
         "preset": preset_key,
-        "preset_label": GRAPHICS_PRESETS[preset_key]["label"],
-        "resolution": f"{width}x{height}",
+        "preset_label": meta["label"],
+        "resolution": f"{eff_w}x{eff_h}",
+        "fullscreen_mode": eff_fs,
         "executables_patched": dpi_applied,
         "game_user_settings_ini": str(gus_path),
         "engine_ini": str(eng_path),
