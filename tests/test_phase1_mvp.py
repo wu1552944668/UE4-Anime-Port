@@ -515,6 +515,26 @@ class TestHeadlessCookerAndVisualGate(unittest.TestCase):
             bake_stocking_overlay_png(skin_in, skin_out, mode=1, color_rgb=(0.05, 0.05, 0.07), opacity=0.75, height_ratio=0.8)
             self.assertTrue(skin_out.exists())
 
+    def test_vroid_hsv_hair_eye_and_eyebrow_baker(self) -> None:
+        from PIL import Image
+        from tools.ue4_mod_cli.vroid_layer_baker import recolor_face_eyebrow_png, recolor_hsv_png
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src_h = root / "hair.png"
+            out_h = root / "hair_pink.png"
+            Image.new("RGBA", (32, 32), (110, 55, 45, 255)).save(src_h)
+            recolor_hsv_png(src_h, out_h, target_hue_deg=338.0, sat_scale=0.72, val_scale=1.85, preserve_white_highlights=False)
+            with Image.open(out_h) as im:
+                px = im.getpixel((16, 16))
+                self.assertGreater(px[0], 150)  # Actually lifted from dark brown to bright sakura pink!
+
+            src_f = root / "face.png"
+            out_f = root / "face_brow.png"
+            Image.new("RGBA", (64, 64), (245, 220, 205, 255)).save(src_f)
+            recolor_face_eyebrow_png(src_f, out_f, target_hue_deg=205.0, sat_scale=0.85, val_scale=1.2)
+            self.assertTrue(out_f.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

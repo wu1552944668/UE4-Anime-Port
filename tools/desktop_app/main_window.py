@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,13 @@ from tools.ue4_mod_cli.part_library import (
     classify_primitive_layer,
     extract_submesh_gltf_part,
     load_part_library_index,
+)
+from tools.ue4_mod_cli.vroid_layer_baker import (
+    EYE_COLOR_PRESETS,
+    HAIR_COLOR_PRESETS,
+    SKIN_TONE_PRESETS,
+    recolor_face_eyebrow_png,
+    recolor_hsv_png,
 )
 from tools.ue4_mod_cli.mod_catalog import (
     delete_mod,
@@ -881,7 +889,7 @@ class StarlitMakerWindow(QMainWindow):
         sub_row.addWidget(btn_ext_gltf, 0)
         ml.addLayout(sub_row)
 
-        self.costume_tabs.addTab(mod_tab, "🧩 统一服装库")
+        self.costume_tabs.addTab(mod_tab, "🧩 Mod库")
 
         # ---------------- Tab 2: Official 108 Costumes Visual Card Wall ----------------
         off_tab = QWidget()
@@ -927,7 +935,7 @@ class StarlitMakerWindow(QMainWindow):
         self.official_cos_list.itemClicked.connect(self._on_official_costume_clicked)
         ol.addWidget(self.official_cos_list, 1)
 
-        self.costume_tabs.addTab(off_tab, "👗 官方原版服装")
+        self.costume_tabs.addTab(off_tab, "👗 原版")
 
         # ---------------- Tab 3: Koikatsu-Style Layered Wardrobe & Stockings & Zone Editor ----------------
         layer_scroll = QScrollArea()
@@ -1031,52 +1039,67 @@ class StarlitMakerWindow(QMainWindow):
         ll.addStretch()
 
         layer_scroll.setWidget(layer_w)
-        self.costume_tabs.addTab(layer_scroll, "🎨 分层叠穿")
+        self.costume_tabs.addTab(layer_scroll, "🎨 叠穿/袜子")
 
         lay.addWidget(self.costume_tabs, 1)
         return w
 
     def _build_hair_face_page(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(8)
 
-        # Koikatsu-style Face Makeup / Eyelash / Iris / Eyebrow / Hair Color Customizer
-        t_mk = QLabel("💄 恋活式五官妆容与发色（睫毛 / 瞳孔 / 眉毛 / 腮红 / 泪光）")
-        t_mk.setObjectName("secTitle")
-        lay.addWidget(t_mk)
+        # 1. Cross-Idol 35-Hairstyle Swapper + True HSV Hair & Eye Recolor (VRoid-style real PNG baking!)
+        t_hr = QLabel("💇 35 位偶像跨角色换发型 & 真·HSV 换发色 / 瞳色")
+        t_hr.setObjectName("secTitle")
+        lay.addWidget(t_hr)
 
-        mk_box = QFrame()
-        mk_box.setObjectName("cardBox")
-        ml = QVBoxLayout(mk_box)
-        ml.setContentsMargins(8, 8, 8, 8)
-        ml.setSpacing(6)
+        hr_box = QFrame()
+        hr_box.setObjectName("cardBox")
+        hl = QVBoxLayout(hr_box)
+        hl.setContentsMargins(8, 8, 8, 8)
+        hl.setSpacing(6)
 
-        pre_row = QHBoxLayout()
-        pre_row.setSpacing(4)
-        for pk, pm in FACE_MAKEUP_PRESETS.items():
-            b = QPushButton(pm["label"].split(" ")[0])
-            b.setToolTip(pm["label"])
+        swap_row = QHBoxLayout()
+        swap_row.addWidget(QLabel("套用发型:"))
+        self.cross_hair_combo = QComboBox()
+        _configure_compact_combo(self.cross_hair_combo, 12)
+        self.cross_hair_combo.currentIndexChanged.connect(self._on_cross_hair_changed)
+        swap_row.addWidget(self.cross_hair_combo, 1)
+        hl.addLayout(swap_row)
+
+        hl.addWidget(QLabel("发色重绘（真 HSV 贴图烘焙，自动配眉色）:"))
+        hgrid = QGridLayout()
+        hgrid.setSpacing(4)
+        for idx, (hk, hm) in enumerate(HAIR_COLOR_PRESETS.items()):
+            b = QPushButton(hm["label"])
             b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
-            b.clicked.connect(lambda _=False, k=pk: self._apply_face_makeup_preset(k))
-            pre_row.addWidget(b)
-        ml.addLayout(pre_row)
+            b.clicked.connect(lambda _=False, k=hk: self._apply_real_hair_color(k))
+            hgrid.addWidget(b, idx // 4, idx % 4)
+        hl.addLayout(hgrid)
 
-        col_row = QHBoxLayout()
-        col_row.setSpacing(4)
-        for lbl, attr in [
-            ("👁️瞳孔", "iris_tint"),
-            ("✨睫毛", "eyelash_tint"),
-            ("〰️眉毛", "eyebrow_tint"),
-            ("💇发色", "hair_tint"),
-            ("🧴肤色", "skin_tint"),
-        ]:
-            b = QPushButton(lbl)
+        hl.addWidget(QLabel("瞳色重绘（保留原版星光高光）:"))
+        egrid = QGridLayout()
+        egrid.setSpacing(4)
+        for idx, (ek, em) in enumerate(EYE_COLOR_PRESETS.items()):
+            b = QPushButton(em["label"])
             b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
-            b.clicked.connect(lambda _=False, a=attr, t=lbl: self._pick_viewport_tint(a, t))
-            col_row.addWidget(b)
-        ml.addLayout(col_row)
+            b.clicked.connect(lambda _=False, k=ek: self._apply_real_eye_color(k))
+            egrid.addWidget(b, idx // 4, idx % 4)
+        hl.addLayout(egrid)
+
+        skin_row = QHBoxLayout()
+        skin_row.setSpacing(4)
+        for sk, sm in SKIN_TONE_PRESETS.items():
+            b = QPushButton(sm["label"])
+            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.clicked.connect(lambda _=False, rgb=sm["rgb"]: self._apply_skin_tone(rgb))
+            skin_row.addWidget(b)
+        hl.addLayout(skin_row)
 
         blush_row = QHBoxLayout()
         self.blush_slider = SliderRow("🌸 腮红浓淡", 0.0, 1.0, 0.02, 0.44, self._on_blush_changed)
@@ -1084,10 +1107,15 @@ class StarlitMakerWindow(QMainWindow):
         self.chk_tears.toggled.connect(self._on_tears_toggled)
         blush_row.addWidget(self.blush_slider, 1)
         blush_row.addWidget(self.chk_tears, 0)
-        ml.addLayout(blush_row)
-        lay.addWidget(mk_box)
+        hl.addLayout(blush_row)
 
-        t2 = QLabel("🎤 35 位原版偶像 — 单击立即切换右侧 3D 人物真脸部与发型")
+        btn_exp_custom = QPushButton("🔥 导出当前偶像发色/瞳色/妆容贴图包 (UE4路径)")
+        btn_exp_custom.setObjectName("cyanBtn")
+        btn_exp_custom.clicked.connect(self._export_idol_custom_textures)
+        hl.addWidget(btn_exp_custom)
+        lay.addWidget(hr_box)
+
+        t2 = QLabel("🎤 切换当前偶像（35 位原版偶像）")
         t2.setObjectName("secTitle")
         lay.addWidget(t2)
 
@@ -1097,6 +1125,7 @@ class StarlitMakerWindow(QMainWindow):
         lay.addWidget(self.idol_search)
 
         self.idols_list = QListWidget()
+        self.idols_list.setMinimumHeight(140)
         self.idols_list.itemClicked.connect(self._on_idol_list_clicked)
         lay.addWidget(self.idols_list, 1)
 
@@ -1105,10 +1134,12 @@ class StarlitMakerWindow(QMainWindow):
         lay.addWidget(t1)
 
         self.tryon_hair_list = QListWidget()
-        self.tryon_hair_list.setMaximumHeight(110)
+        self.tryon_hair_list.setMaximumHeight(96)
         self.tryon_hair_list.itemClicked.connect(self._on_tryon_hair_clicked)
         lay.addWidget(self.tryon_hair_list)
-        return w
+
+        scroll.setWidget(w)
+        return scroll
 
     def _build_system_page(self) -> QWidget:
         w = QWidget()
@@ -1273,10 +1304,15 @@ class StarlitMakerWindow(QMainWindow):
         self._syncing_idol_ui = True
         self.idol_combo.clear()
         self.header_idol_combo.clear()
+        if hasattr(self, "cross_hair_combo"):
+            self.cross_hair_combo.clear()
+            self.cross_hair_combo.addItem("本尊原版发型", "")
         for idol in self.asset_db["idols"]:
             label = f"{idol['name_jp']} ({idol['id']}) — {idol['group']}"
             self.idol_combo.addItem(label, idol["id"])
             self.header_idol_combo.addItem(label, idol["id"])
+            if hasattr(self, "cross_hair_combo"):
+                self.cross_hair_combo.addItem(f"{idol['name_jp']} 的发型 ({idol['id']})", idol["id"])
         self._syncing_idol_ui = False
 
         self._populate_tryon_lists()
@@ -1415,7 +1451,7 @@ class StarlitMakerWindow(QMainWindow):
             all_entries = manifest.get("entries", [])
             en_cnt = sum(1 for e in all_entries if e.get("enabled"))
             dirty_mark = " *" if manifest.get("dirty") else ""
-            self.costume_tabs.setTabText(0, f"🧩 统一服装库 ({en_cnt}/{len(all_entries)}套)")
+            self.costume_tabs.setTabText(0, f"🧩 Mod库({en_cnt}/{len(all_entries)})")
             if hasattr(self, "btn_sync_master_pak"):
                 self.btn_sync_master_pak.setText(f"⚡同步单Pak{dirty_mark}")
             if hasattr(self, "master_pak_status_lbl"):
@@ -1544,6 +1580,168 @@ class StarlitMakerWindow(QMainWindow):
             return
         setattr(self.viewport, attr_name, (chosen.redF(), chosen.greenF(), chosen.blueF()))
         self.viewport.update()
+
+    def _apply_skin_tone(self, rgb: tuple[float, float, float]) -> None:
+        self.viewport.skin_tint = tuple(rgb)
+        self.viewport.update()
+
+    def _on_cross_hair_changed(self, idx: int) -> None:
+        if self._syncing_idol_ui or idx < 0:
+            return
+        hair_cid = str(self.cross_hair_combo.itemData(idx) or "").strip().lower()
+        target_cid = hair_cid or str(self.state.get("idol_id", "chr0101")).lower()
+        if not self.extractor.can_read_retail_paks:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            info = self.extractor.extract_retail_idol(target_cid)
+            if info.get("hair_gltf"):
+                self._current_hair_model = load_gltf_model(
+                    info["hair_gltf"],
+                    fallback_skin_png=self._current_skin_png,
+                    fallback_skin_lut_png=self._current_skin_lut_png,
+                )
+                self._capture_orig_hair_textures()
+                self.state["active_hair_idol"] = hair_cid
+                self._update_viewport_scene()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _capture_orig_face_textures(self) -> None:
+        self._orig_face_tex_map: dict[int, Path] = {}
+        self._orig_eye_tex_map: dict[int, Path] = {}
+        if not self._current_face_model:
+            return
+        for idx, p in enumerate(self._current_face_model.primitives):
+            mlow = p.material_name.lower()
+            if p.texture_path and p.texture_path.exists():
+                if "iris" in mlow:
+                    self._orig_eye_tex_map[idx] = p.texture_path
+                elif "face_base" in mlow or "eyebrow" in mlow:
+                    self._orig_face_tex_map[idx] = p.texture_path
+
+    def _capture_orig_hair_textures(self) -> None:
+        self._orig_hair_tex_map: dict[int, tuple[Path | None, Path | None]] = {}
+        if not self._current_hair_model:
+            return
+        for idx, p in enumerate(self._current_hair_model.primitives):
+            self._orig_hair_tex_map[idx] = (p.texture_path, p.lut_texture_path)
+
+    def _apply_real_hair_color(self, preset_key: str) -> None:
+        pm = HAIR_COLOR_PRESETS.get(preset_key)
+        if not pm or not self._current_hair_model:
+            return
+        if not hasattr(self, "_orig_hair_tex_map") or not self._orig_hair_tex_map:
+            self._capture_orig_hair_textures()
+        live_dir = self.extractor.cache_root / "live_custom"
+        live_dir.mkdir(parents=True, exist_ok=True)
+        cid = str(self.state.get("idol_id", "chr0101"))
+        self.state["hair_color_preset"] = preset_key
+
+        for idx, p in enumerate(self._current_hair_model.primitives):
+            orig_tex, orig_lut = self._orig_hair_tex_map.get(idx, (p.texture_path, p.lut_texture_path))
+            if not pm["enabled"]:
+                p.texture_path = orig_tex
+                p.lut_texture_path = orig_lut
+            else:
+                if orig_tex and orig_tex.exists():
+                    out_t = live_dir / f"{orig_tex.stem}_{preset_key}.png"
+                    recolor_hsv_png(orig_tex, out_t, pm["hue"], pm["sat"], pm["val"], preserve_white_highlights=False)
+                    p.texture_path = out_t
+                if orig_lut and orig_lut.exists():
+                    out_l = live_dir / f"{orig_lut.stem}_{preset_key}.png"
+                    recolor_hsv_png(orig_lut, out_l, pm["hue"], pm["sat"], min(1.85, pm["val"]), preserve_white_highlights=False)
+                    p.lut_texture_path = out_l
+
+        # Auto-match eyebrow UV island on face texture
+        if self._current_face_model:
+            if not hasattr(self, "_orig_face_tex_map") or not self._orig_face_tex_map:
+                self._capture_orig_face_textures()
+            for idx, orig_fp in self._orig_face_tex_map.items():
+                if idx < len(self._current_face_model.primitives):
+                    p = self._current_face_model.primitives[idx]
+                    if not pm["enabled"]:
+                        p.texture_path = orig_fp
+                    else:
+                        out_f = live_dir / f"{orig_fp.stem}_brow_{preset_key}.png"
+                        recolor_face_eyebrow_png(orig_fp, out_f, pm["hue"], pm["sat"], min(1.75, pm["val"]))
+                        p.texture_path = out_f
+
+        self._update_viewport_scene()
+
+    def _apply_real_eye_color(self, preset_key: str) -> None:
+        pm = EYE_COLOR_PRESETS.get(preset_key)
+        if not pm or not self._current_face_model:
+            return
+        if not hasattr(self, "_orig_eye_tex_map") or not self._orig_eye_tex_map:
+            self._capture_orig_face_textures()
+        live_dir = self.extractor.cache_root / "live_custom"
+        live_dir.mkdir(parents=True, exist_ok=True)
+        self.state["eye_color_preset"] = preset_key
+
+        for idx, orig_ep in self._orig_eye_tex_map.items():
+            if idx < len(self._current_face_model.primitives):
+                p = self._current_face_model.primitives[idx]
+                if not pm["enabled"]:
+                    p.texture_path = orig_ep
+                else:
+                    out_e = live_dir / f"{orig_ep.stem}_{preset_key}.png"
+                    recolor_hsv_png(orig_ep, out_e, pm["hue"], pm["sat"], pm["val"], preserve_white_highlights=True)
+                    p.texture_path = out_e
+        self._update_viewport_scene()
+
+    def _export_idol_custom_textures(self) -> None:
+        cid = str(self.state.get("idol_id", "chr0101"))
+        out_dir = self.work_dir / "idol_custom" / cid / "StarlitSeason" / "Content" / "Model" / "Character" / "Chr" / cid / "Texture"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        exported: list[str] = []
+        if self._current_hair_model:
+            for p in self._current_hair_model.primitives:
+                if p.texture_path and p.texture_path.exists() and "live_custom" in str(p.texture_path):
+                    dst = out_dir / f"T_chr_{cid}_hair.png"
+                    shutil.copy2(p.texture_path, dst)
+                    exported.append(dst.name)
+                if p.lut_texture_path and p.lut_texture_path.exists() and "live_custom" in str(p.lut_texture_path):
+                    dst = out_dir / f"T_chr_{cid}_hair_lut.png"
+                    shutil.copy2(p.lut_texture_path, dst)
+                    exported.append(dst.name)
+        if self._current_face_model:
+            for p in self._current_face_model.primitives:
+                if p.texture_path and p.texture_path.exists() and "live_custom" in str(p.texture_path):
+                    tname = f"T_chr_{cid}_face_eye.png" if "iris" in p.material_name.lower() else f"T_chr_{cid}_face.png"
+                    dst = out_dir / tname
+                    shutil.copy2(p.texture_path, dst)
+                    exported.append(dst.name)
+        if self.viewport.stocking_mode > 0 and self._current_skin_png and self._current_skin_png.exists():
+            dst = out_dir / f"T_chr_{cid}_skin_stocking.png"
+            bake_stocking_overlay_png(
+                self._current_skin_png,
+                dst,
+                self.viewport.stocking_mode,
+                self.viewport.stocking_color,
+                self.viewport.stocking_opacity,
+                self.viewport.stocking_height,
+            )
+            exported.append(dst.name)
+        exported = sorted(set(exported))
+        recipe = {
+            "idol_id": cid,
+            "active_hair_idol": self.state.get("active_hair_idol", ""),
+            "hair_color_preset": self.state.get("hair_color_preset", "original"),
+            "eye_color_preset": self.state.get("eye_color_preset", "original"),
+            "blush_strength": self.viewport.blush_strength,
+            "show_tears": self.viewport.show_tears,
+            "stocking_mode": self.viewport.stocking_mode,
+            "exported_textures": exported,
+        }
+        (out_dir.parent / "idol_custom_recipe.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2), encoding="utf-8")
+        QMessageBox.information(
+            self,
+            "偶像定制贴图包已导出",
+            f"已按 UE4 星耀季节标准路径导出 {len(exported)} 张高清定制 PNG 贴图:\n"
+            + ("\n".join(f"• {x}" for x in exported) if exported else "• （当前为原版默认，请先切换发色/瞳色/丝袜）")
+            + f"\n\n目录:\n{out_dir}",
+        )
 
     def _on_blush_changed(self, val: float) -> None:
         self.viewport.blush_strength = float(val)
@@ -1865,13 +2063,19 @@ class StarlitMakerWindow(QMainWindow):
                     fallback_skin_png=self._current_skin_png,
                     fallback_skin_lut_png=self._current_skin_lut_png,
                 )
+                self._capture_orig_face_textures()
             if info.get("hair_gltf"):
                 self._current_hair_model = load_gltf_model(
                     info["hair_gltf"],
                     fallback_skin_png=self._current_skin_png,
                     fallback_skin_lut_png=self._current_skin_lut_png,
                 )
+                self._capture_orig_hair_textures()
                 self.state["active_hair_pak"] = ""
+                if hasattr(self, "cross_hair_combo"):
+                    self._syncing_idol_ui = True
+                    self.cross_hair_combo.setCurrentIndex(0)
+                    self._syncing_idol_ui = False
             if self._current_body_model and self._current_skin_png:
                 for prim in self._current_body_model.primitives:
                     if prim.is_skin:
@@ -2460,7 +2664,7 @@ class StarlitMakerWindow(QMainWindow):
                 it.setIcon(self._placeholder_card_icon(short_jp, size=(94, 94)))
             self.official_cos_list.addItem(it)
         if hasattr(self, "costume_tabs"):
-            self.costume_tabs.setTabText(1, f"👗 官方原版服装 ({self.official_cos_list.count()}套)")
+            self.costume_tabs.setTabText(1, f"👗 原版({self.official_cos_list.count()})")
 
     def _prewarm_missing_official_icons(self) -> int:
         """Render real 3D thumbnails for any official costumes (e.g. 35 casual outfits) lacking WDT_ game icons."""
