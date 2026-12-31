@@ -18,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test-screenshot", default="", help="Render real window + 3D OpenGL scene to PNG and exit.")
     parser.add_argument("--self-test-idol", default="", help="Optional idol ID (e.g. chr0106) to switch to during self-test.")
     parser.add_argument("--self-test-costume", default="", help="Optional official costume ID to preview during self-test.")
+    parser.add_argument("--self-test-mod-pak", default="", help="Optional path to a ~mods .pak to preview during self-test.")
     parser.add_argument("--self-test-view", default="", help="Optional camera preset (full/upper/face/low/back) for self-test.")
     parser.add_argument("--self-test-tab", type=int, default=-1, help="Optional nav tab index (0..7) for self-test.")
     args = parser.parse_args(argv)
@@ -32,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
         win.load_retail_idol_3d(args.self_test_idol)
     if args.self_test_costume:
         win.load_official_costume_3d(args.self_test_costume)
+    if args.self_test_mod_pak:
+        win.load_costume_pak_3d(Path(args.self_test_mod_pak))
     if args.self_test_view:
         win.viewport.set_view_preset(args.self_test_view)
 

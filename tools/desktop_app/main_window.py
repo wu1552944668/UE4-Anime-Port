@@ -46,7 +46,7 @@ from tools.ue4_mod_cli.mod_catalog import scan_mods_dir, toggle_mod
 from tools.ue4_mod_cli.param_builder import build_maker_param_pak
 
 from .gl_viewport import StarlitGLViewport
-from .gltf_loader import LoadedModel, PakPreviewExtractor, load_gltf_model
+from .gltf_loader import LoadedModel, PakPreviewExtractor, load_gltf_model, merge_loaded_models
 
 DARK_QSS = """
 QMainWindow, QWidget {
@@ -869,16 +869,17 @@ class StarlitMakerWindow(QMainWindow):
         self.tryon_hair_list.clear()
         for m in self.catalog_data.get("mods", []):
             size_mb = m["size_bytes"] / 1e6
-            if size_mb > 55:
-                continue
-            keys_low = " ".join(m.get("asset_keys", [])).lower()
-            if "sk_chr_body_" in keys_low:
+            if size_mb > 300:
+                continue  # Skip 1.7 GB mega-collection; all single/multi-costume paks <= 300 MB preview directly
+            sk_bodies = [s for s in m.get("sk_body_meshes", []) if s.lower().startswith("sk_chr_body_")]
+            sk_hairs = m.get("sk_hair_meshes", [])
+            if sk_bodies:
                 it = QListWidgetItem(f"👗 {Path(m['rel_path']).stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
-                it.setData(Qt.ItemDataRole.UserRole, m["abs_path"])
+                it.setData(Qt.ItemDataRole.UserRole, (m["abs_path"], sk_bodies))
                 self.tryon_cos_list.addItem(it)
-            if "sk_chr_" in keys_low and "hair" in keys_low:
+            if sk_hairs:
                 it = QListWidgetItem(f"💇 {Path(m['rel_path']).stem} ({size_mb:.1f} MB) — {m['summary_zh']}")
-                it.setData(Qt.ItemDataRole.UserRole, m["abs_path"])
+                it.setData(Qt.ItemDataRole.UserRole, (m["abs_path"], sk_hairs))
                 self.tryon_hair_list.addItem(it)
 
     def _idol_display_name(self, idol_id: str) -> str:
@@ -921,7 +922,8 @@ class StarlitMakerWindow(QMainWindow):
                     fallback_skin_png=self._current_skin_png,
                 )
             if self.tryon_cos_list.count() > 0:
-                first_pak = Path(self.tryon_cos_list.item(0).data(Qt.ItemDataRole.UserRole))
+                payload = self.tryon_cos_list.item(0).data(Qt.ItemDataRole.UserRole)
+                first_pak = Path(payload[0] if isinstance(payload, tuple) else payload)
                 self.load_costume_pak_3d(first_pak)
         except Exception as exc:
             self.mesh_info_lbl.setText(f"3D 预加载提示: {exc}")
@@ -982,22 +984,27 @@ class StarlitMakerWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
 
     def load_official_costume_3d(self, costume_id: str) -> None:
-        """Extract & render any of the 108 official stage or casual costumes from retail Paks."""
+        """Extract & render any of the 108 official stage or casual costumes from retail Paks (including dual-mesh cos008)."""
         if not self.extractor.can_read_retail_paks:
             QMessageBox.information(self, "提示", "当前未检测到原版 Paks 密钥配置，请点击下方 ~mods 已装服装包进行 3D 试穿。")
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             info = self.extractor.extract_retail_costume(costume_id)
-            target_gltf = info.get("body_gltf")
-            if not target_gltf:
+            target_gltfs = info.get("body_gltfs") or ([info["body_gltf"]] if info.get("body_gltf") else [])
+            if not target_gltfs:
                 QMessageBox.warning(self, "未找到网格", f"未在原版包中找到服装槽位 {costume_id} 的 3D 网格。")
                 return
-            self._current_body_model = load_gltf_model(
-                target_gltf,
-                fallback_skin_png=self._current_skin_png,
-                variant_letter=info.get("variant_letter", ""),
-            )
+            loaded_parts = [
+                load_gltf_model(
+                    g,
+                    fallback_skin_png=self._current_skin_png,
+                    variant_letter=info.get("variant_letter", ""),
+                    retail_extractor=self.extractor,
+                )
+                for g in target_gltfs
+            ]
+            self._current_body_model = merge_loaded_models(loaded_parts)
             self.state["active_costume_id"] = costume_id
             self.state["active_costume_pak"] = ""
             cos_meta = next((c for c in self.asset_db.get("costumes", []) if c["id"] == costume_id), None)
@@ -1006,21 +1013,48 @@ class StarlitMakerWindow(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
 
-    def load_costume_pak_3d(self, pak_path: Path) -> None:
+    def load_costume_pak_3d(self, pak_path: Path, sk_stems_hint: list[str] | None = None) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            info = self.extractor.extract_pak_to_cache(pak_path)
-            body_gltfs = [g for g in info["gltfs"] if "body" in g.stem.lower() or "cos" in g.stem.lower() or "priv" in g.stem.lower()]
-            target_gltf = body_gltfs[0] if body_gltfs else (info["gltfs"][0] if info["gltfs"] else None)
-            if not target_gltf:
-                QMessageBox.information(self, "未找到 3D 网格", f"{pak_path.name} 中不包含可预览的 SK_ 骨骼网格。")
+            only_stems: list[str] | None = None
+            if sk_stems_hint and pak_path.stat().st_size > 45_000_000:
+                cid = str(self.state.get("idol_id", "chr0101")).lower()
+                idol_matches = [s for s in sk_stems_hint if cid in s.lower()]
+                picked = idol_matches[0] if idol_matches else sk_stems_hint[0]
+                base_prefix = picked.replace("_inner", "")
+                only_stems = [s for s in sk_stems_hint if s.lower().startswith(base_prefix.lower())]
+
+            info = self.extractor.extract_pak_to_cache(pak_path, only_stems=only_stems)
+            body_gltfs = [g for g in info["gltfs"] if g.stem.lower().startswith("sk_chr_body_")]
+            if not body_gltfs:
+                body_gltfs = [g for g in info["gltfs"] if "body" in g.stem.lower() or "cos" in g.stem.lower() or "priv" in g.stem.lower()]
+            if not body_gltfs:
+                QMessageBox.information(self, "未找到 3D 网格", f"{pak_path.name} 中不包含可预览的 SK_ 服装骨骼网格。")
                 return
-            uasset = info["uasset_map"].get(target_gltf.stem)
-            self._current_body_model = load_gltf_model(
-                target_gltf,
-                uasset_path=uasset,
-                fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
-            )
+
+            # Prefer meshes matching the current idol (for multi-idol priv packs), and group same-folder dual meshes (e.g. cos008 + cos008_inner)
+            cid = str(self.state.get("idol_id", "chr0101")).lower()
+            idol_gltfs = [g for g in body_gltfs if cid in g.stem.lower()]
+            primary = idol_gltfs[0] if idol_gltfs else body_gltfs[0]
+            primary_folder = primary.parent
+            base_stem = primary.stem.lower().replace("_inner", "")
+            companion_gltfs = [
+                g
+                for g in body_gltfs
+                if g.parent == primary_folder and (g.stem.lower() == base_stem or g.stem.lower().startswith(base_stem + "_"))
+            ]
+            target_gltfs = companion_gltfs or [primary]
+
+            loaded_parts = [
+                load_gltf_model(
+                    g,
+                    uasset_path=info["uasset_map"].get(g.stem),
+                    fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
+                    retail_extractor=self.extractor,
+                )
+                for g in target_gltfs
+            ]
+            self._current_body_model = merge_loaded_models(loaded_parts)
             self.state["active_costume_pak"] = pak_path.name
             self.state["active_costume_id"] = ""
             self._current_costume_label = f"Mod:{pak_path.stem}"
@@ -1040,12 +1074,15 @@ class StarlitMakerWindow(QMainWindow):
             self.load_official_costume_3d(str(cid))
 
     def _on_tryon_costume_clicked(self, item: QListWidgetItem) -> None:
-        pak_path = Path(item.data(Qt.ItemDataRole.UserRole))
+        payload = item.data(Qt.ItemDataRole.UserRole)
+        pak_path = Path(payload[0] if isinstance(payload, tuple) else payload)
+        sk_hint = payload[1] if isinstance(payload, tuple) else None
         if pak_path.exists():
-            self.load_costume_pak_3d(pak_path)
+            self.load_costume_pak_3d(pak_path, sk_stems_hint=sk_hint)
 
     def _on_tryon_hair_clicked(self, item: QListWidgetItem) -> None:
-        pak_path = Path(item.data(Qt.ItemDataRole.UserRole))
+        payload = item.data(Qt.ItemDataRole.UserRole)
+        pak_path = Path(payload[0] if isinstance(payload, tuple) else payload)
         if not pak_path.exists():
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -1059,6 +1096,7 @@ class StarlitMakerWindow(QMainWindow):
                 hg,
                 uasset_path=info["uasset_map"].get(hg.stem),
                 fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
+                retail_extractor=self.extractor,
             )
             self.state["active_hair_pak"] = pak_path.name
             self._update_viewport_scene()

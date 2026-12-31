@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
+import subprocess
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -11,7 +13,7 @@ from typing import Any
 
 from .pak_inspector import ASSET_STRING_RE
 
-# Max bytes to read for full scan; larger paks scan the tail index block (UE4 pak index is at EOF)
+# Fallback binary scan limits (used only when repak is unavailable or on synthetic test fixtures)
 FULL_SCAN_LIMIT_BYTES = 25 * 1024 * 1024
 TAIL_SCAN_BYTES = 8 * 1024 * 1024
 MEGA_PACK_BYTES = 100 * 1024 * 1024
@@ -70,6 +72,8 @@ class ModEntry:
     summary_zh: str
     asset_keys: list[str]
     asset_count: int
+    sk_body_meshes: list[str] = field(default_factory=list)
+    sk_hair_meshes: list[str] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -88,8 +92,34 @@ class ConflictGroup:
         return asdict(self)
 
 
+def _default_repak_exe() -> Path | None:
+    repo_root = Path(__file__).resolve().parents[2]
+    cand = repo_root / "local_assets" / "tools" / "repak" / "repak.exe"
+    if cand.exists():
+        return cand
+    cfg_p = repo_root / "ue4port.config.json"
+    if cfg_p.exists():
+        try:
+            cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+            rp = Path(cfg.get("tools", {}).get("repak_exe", ""))
+            if rp.exists():
+                return rp
+        except Exception:
+            pass
+    return None
+
+
+def _pak_index_cache_path() -> Path | None:
+    repo_root = Path(__file__).resolve().parents[2]
+    local_dir = repo_root / "local_assets" / "preview_cache"
+    if local_dir.parent.exists():
+        local_dir.mkdir(parents=True, exist_ok=True)
+        return local_dir / "_pak_index_cache_v2.json"
+    return None
+
+
 def scan_pak_file_fast(pak_path: Path) -> list[str]:
-    """Scan a .pak file for UE4 asset strings without loading multi-GB archives into RAM."""
+    """Fallback binary string scanner for synthetic unit-test fixtures when repak is unavailable."""
     size = pak_path.stat().st_size
     if size <= FULL_SCAN_LIMIT_BYTES:
         data = pak_path.read_bytes()
@@ -102,11 +132,58 @@ def scan_pak_file_fast(pak_path: Path) -> list[str]:
     return sorted(p for p in decoded if len(p) > 7 and not p.startswith("."))
 
 
+def list_true_pak_entries(
+    pak_path: Path,
+    repak_exe: Path | None = None,
+    cache_dict: dict[str, list[str]] | None = None,
+) -> tuple[list[str], bool]:
+    """Return (entries, is_authoritative_pak_toc). Uses repak TOC so imported string refs in GPA/ABP never pollute keys."""
+    stat = pak_path.stat()
+    cache_key = f"{pak_path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}"
+    if cache_dict is not None and cache_key in cache_dict:
+        return cache_dict[cache_key], True
+
+    exe = repak_exe or _default_repak_exe()
+    if exe and exe.exists():
+        res = subprocess.run([str(exe), "list", str(pak_path)], capture_output=True, text=True)
+        if res.returncode == 0:
+            entries = [ln.strip().replace("\\", "/") for ln in res.stdout.splitlines() if ln.strip()]
+            uassets = [e for e in entries if e.lower().endswith(".uasset") or e.lower().endswith(".umap")]
+            final = uassets if uassets else entries
+            if cache_dict is not None:
+                cache_dict[cache_key] = final
+            return final, True
+
+    return scan_pak_file_fast(pak_path), False
+
+
+def extract_previewable_sk_meshes(entries: list[str], authoritative: bool) -> tuple[list[str], list[str]]:
+    """Return (sk_body_meshes, sk_hair_meshes) strictly from actual packaged /Mesh/SK_*.uasset entries."""
+    body_meshes: list[str] = []
+    hair_meshes: list[str] = []
+    for e in entries:
+        norm = e.replace("\\", "/")
+        low = norm.lower()
+        if authoritative and not low.endswith(".uasset"):
+            continue
+        stem = Path(norm).stem
+        slow = stem.lower()
+        if not slow.startswith("sk_chr_"):
+            continue
+        # Must be inside a /Mesh/ directory when authoritative TOC is available
+        if authoritative and "/mesh/" not in low:
+            continue
+        if slow.startswith("sk_chr_body_") or slow.startswith("sk_chr_acce_"):
+            body_meshes.append(stem)
+        elif "hair" in slow or slow.endswith("_face"):
+            hair_meshes.append(stem)
+    return sorted(set(body_meshes)), sorted(set(hair_meshes))
+
+
 def canonical_asset_key(raw_path: str) -> str:
     """Normalize UE4 asset path to a canonical stem for conflict matching across relative/full paks."""
     norm = raw_path.replace("\\", "/").strip("/")
-    stem = Path(norm).stem
-    return stem
+    return Path(norm).stem
 
 
 def describe_asset_key_zh(key: str) -> str:
@@ -150,25 +227,34 @@ def describe_asset_key_zh(key: str) -> str:
     return key
 
 
-def classify_and_explain(pak_name: str, size_bytes: int, asset_keys: list[str]) -> tuple[str, str]:
+def classify_and_explain(
+    pak_name: str,
+    size_bytes: int,
+    asset_keys: list[str],
+    sk_body_meshes: list[str] | None = None,
+    sk_hair_meshes: list[str] | None = None,
+) -> tuple[str, str]:
     """Return (category_code, human_readable_chinese_summary)."""
     low_keys = [k.lower() for k in asset_keys]
     key_set = set(low_keys)
+    has_sk_body = bool(sk_body_meshes) if sk_body_meshes is not None else any(k.startswith("sk_chr_body_") for k in low_keys)
+    has_sk_hair = bool(sk_hair_meshes) if sk_hair_meshes is not None else any(k.startswith("sk_chr_") and "hair" in k for k in low_keys)
 
-    if size_bytes >= MEGA_PACK_BYTES:
+    if size_bytes >= MEGA_PACK_BYTES and not has_sk_body:
         low_name = pak_name.lower()
-        if "skin" in low_name or any("_skin" in k for k in low_keys):
-            return "02_Body_Skin", f"肌肤/体型大型贴图包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项索引）"
+        if "skin" in low_name or all("_skin" in k for k in low_keys if k.startswith("t_chr_")):
+            return "02_Body_Skin", f"肌肤/丝袜大型贴图包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项贴图）"
         if "face" in low_name or "cheak" in low_name or "cheek" in low_name or "hair" in low_name:
-            return "05_Hair_Face", f"脸部/发型大型资源包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项索引）"
-        return "04_Costumes", f"服装补充大包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项索引）"
+            return "05_Hair_Face", f"脸部/发型大型资源包（{size_bytes / 1e6:.0f} MB，{len(asset_keys)} 项贴图）"
+    if size_bytes >= MEGA_PACK_BYTES:
+        return "04_Costumes", f"服装补充大包（{size_bytes / 1e6:.0f} MB，含 {len(sk_body_meshes or [])} 套 3D 服装网格）"
 
     # 1. Camera
-    if "s4uphotomodeconfig" in key_set or "s4ucameraconfig" in key_set:
+    if "s4uphotomodeconfig" in key_set or "s4ucameraconfig" in key_set or "freecamera" in pak_name.lower():
         parts = []
         if "s4ucameraconfig" in key_set:
             parts.append("Live 演出镜头")
-        if "s4uphotomodeconfig" in key_set:
+        if "s4uphotomodeconfig" in key_set or "freecamera" in pak_name.lower():
             parts.append("鉴赏模式自由镜头")
         if "characterpartsheighttable" in key_set:
             parts.append("身高视角兼容")
@@ -182,58 +268,72 @@ def classify_and_explain(pak_name: str, size_bytes: int, asset_keys: list[str]) 
     if any(k.startswith("wbp_headsup") or k.startswith("wbp_logo") for k in low_keys):
         return "06_System_UI", "跳过启动片头 Logo 与提示界面"
 
-    # 3. Body / Skin / DataTable
-    if "md_bodytype" in key_set:
+    # 3. Body / Skin / DataTable (when no 3D costume mesh is packaged)
+    if "md_bodytype" in key_set and not has_sk_body:
         extra = " + 素体物理" if any(k.startswith("gpa_chr_body_base") for k in low_keys) else ""
         return "02_Body_Skin", f"修改角色体型/身材比例表 (MD_BodyType){extra}"
-    if "charactermodeldatatable" in key_set:
+    if "charactermodeldatatable" in key_set and not has_sk_body:
         return "02_Body_Skin", "修改角色模型/肤色映射表 (CharacterModelDataTable)"
-    if any(k.startswith("mi_chr_body_skin") or k.startswith("mi_chr_body_skmo") for k in low_keys) and not any(
-        k.startswith("sk_chr_body_") for k in low_keys
-    ):
-        return "02_Body_Skin", f"修改角色通用肤质/光泽材质（{len(asset_keys)} 项材质）"
+    if any(k.startswith("mi_chr_body_skin") or k.startswith("mi_chr_body_skmo") or k.endswith("_skin") for k in low_keys) and not has_sk_body:
+        skin_tex_cnt = sum(1 for k in low_keys if k.startswith("t_chr_") and "_skin" in k)
+        if skin_tex_cnt >= 10:
+            return "02_Body_Skin", f"替换 {skin_tex_cnt} 位角色肌肤 / 丝袜贴图"
+        return "02_Body_Skin", f"修改角色通用肤质/光泽材质（{len(asset_keys)} 项资产）"
 
-    # 4. Physics (pure physics mods without costume SK meshes)
-    has_sk_body = any(k.startswith("sk_chr_body_") for k in low_keys)
-    if "md_physicscharabustparam" in key_set and not has_sk_body:
-        gpa_cnt = sum(1 for k in low_keys if k.startswith("gpa_chr_body_"))
-        if gpa_cnt:
-            return "03_Physics", f"修改胸部晃动参数 + {gpa_cnt} 套服装裙摆物理"
-        return "03_Physics", "修改胸部物理晃动参数 (MD_PhysicsCharaBustParam)"
-    gpa_body_cnt = sum(1 for k in low_keys if k.startswith("gpa_chr_body_"))
-    if gpa_body_cnt > 0 and not has_sk_body:
-        return "03_Physics", f"修改 {gpa_body_cnt} 套服装裙摆/身体物理 (GPA)"
+    # 4. Physics (pure physics mods without costume SK meshes!)
+    gpa_body_cnt = sum(1 for k in low_keys if k.startswith("gpa_chr_body_") or k.startswith("gpa_chr_acce_"))
     gpa_hair_cnt = sum(1 for k in low_keys if k.startswith("gpa_chr_") and "hair" in k)
-    if gpa_hair_cnt > 0 and not any(k.startswith("sk_chr_") for k in low_keys):
+    if "md_physicscharabustparam" in key_set and not has_sk_body:
+        if gpa_body_cnt:
+            return "03_Physics", f"修改胸部晃动参数 + {gpa_body_cnt} 套服装裙摆物理"
+        return "03_Physics", "修改胸部物理晃动参数 (MD_PhysicsCharaBustParam)"
+    if gpa_body_cnt > 0 and not has_sk_body:
+        return "03_Physics", f"修改 {gpa_body_cnt} 套服装裙摆/配饰物理 (GPA，不含 3D 网格)"
+    if gpa_hair_cnt > 0 and not has_sk_hair and not has_sk_body:
         return "03_Physics", f"修改 {gpa_hair_cnt} 位角色头发物理 (GPA)"
 
-    # 5. Costume Mesh / Material
+    # 5. Real 3D Costume Mesh Mods
     if has_sk_body:
-        cos_ids = sorted({m.group(1).lower() for k in asset_keys for m in [COS_RE.search(k)] if m})
+        cos_ids = sorted({m.group(1).lower() for k in (sk_body_meshes or asset_keys) for m in [COS_RE.search(k)] if m})
         cos_hint = f" ({', '.join(cos_ids[:4])}{'...' if len(cos_ids) > 4 else ''})" if cos_ids else ""
         extra = " + 配套物理" if gpa_body_cnt > 0 else ""
-        return "04_Costumes", f"替换服装模型与贴图{cos_hint}{extra}"
+        return "04_Costumes", f"替换 3D 服装模型与贴图{cos_hint}{extra}"
 
     # 6. Hair / Face / 2D portraits
     if any(k.startswith("wdt_mapchara_") for k in low_keys):
         return "05_Hair_Face", f"替换 2D 立绘 / 地图角色图像（{len(asset_keys)} 项）"
-    if any(k.startswith("sk_chr_") and "hair" in k for k in low_keys) or any("_face" in k for k in low_keys):
+    if has_sk_hair or any("_face" in k for k in low_keys):
         chrs = sorted({m.group(1).lower() for k in asset_keys for m in [CHR_RE.search(k)] if m})
         names = [IDOL_NAMES.get(c, c) for c in chrs[:3]]
         who = f"（{'/'.join(names)}）" if names else ""
-        return "05_Hair_Face", f"修改角色发型 / 脸部贴图{who}"
+        kind = "3D 发型模型" if has_sk_hair else "脸部/表情贴图"
+        return "05_Hair_Face", f"修改角色{kind}{who}"
     if any("_hair_ref" in k or "_hair" in k for k in low_keys):
         return "05_Hair_Face", f"修改角色头发光泽/贴图（{len(asset_keys)} 项）"
     if any("_skin" in k for k in low_keys):
         return "02_Body_Skin", f"替换角色肌肤 / 丝袜贴图（{len(asset_keys)} 项）"
 
-    return "04_Costumes", f"其他 UE4 资产包（{len(asset_keys)} 项资产，文件名: {pak_name}）"
+    # Costume texture-only overrides
+    if any(k.startswith("t_chr_body_") for k in low_keys):
+        return "04_Costumes", f"仅替换服装贴图（无独立 3D 网格，{len(asset_keys)} 项贴图）"
+
+    return "06_System_UI", f"其他配置/资源包（{len(asset_keys)} 项资产，{pak_name}）"
 
 
 def scan_mods_dir(mods_dir: Path) -> dict[str, Any]:
-    """Scan ~mods recursively (both .pak and .pak.disabled) and compute conflicts."""
+    """Scan ~mods recursively using authoritative pak TOC entries and compute true file conflicts."""
     if not mods_dir.exists():
         return {"mods_dir": str(mods_dir), "mods": [], "conflicts": [], "categories": CATEGORY_META}
+
+    cache_path = _pak_index_cache_path()
+    cache_dict: dict[str, list[str]] = {}
+    if cache_path and cache_path.exists():
+        try:
+            cache_dict = json.loads(cache_path.read_text(encoding="utf-8"))
+        except Exception:
+            cache_dict = {}
+    initial_cache_len = len(cache_dict)
+    repak_exe = _default_repak_exe()
 
     entries: list[ModEntry] = []
     asset_owners: dict[str, list[ModEntry]] = defaultdict(list)
@@ -250,10 +350,16 @@ def scan_mods_dir(mods_dir: Path) -> dict[str, Any]:
         rel = str(p.relative_to(mods_dir)).replace("\\", "/")
         size = p.stat().st_size
 
-        raw_assets = scan_pak_file_fast(p)
-        # Keep unique canonical keys (prefer .uasset/.uexp deduplicated)
+        raw_assets, authoritative = list_true_pak_entries(p, repak_exe=repak_exe, cache_dict=cache_dict)
+        sk_body, sk_hair = extract_previewable_sk_meshes(raw_assets, authoritative=authoritative)
         keys = sorted({canonical_asset_key(a) for a in raw_assets})
-        cat, summary = classify_and_explain(base_pak_name, size, keys)
+        cat, summary = classify_and_explain(
+            base_pak_name,
+            size,
+            keys,
+            sk_body_meshes=sk_body,
+            sk_hair_meshes=sk_hair,
+        )
 
         entry = ModEntry(
             id=rel,
@@ -268,16 +374,23 @@ def scan_mods_dir(mods_dir: Path) -> dict[str, Any]:
             summary_zh=summary,
             asset_keys=keys,
             asset_count=len(keys),
+            sk_body_meshes=sk_body,
+            sk_hair_meshes=sk_hair,
         )
         entries.append(entry)
         if enabled and size < MEGA_PACK_BYTES:
             for k in keys:
                 asset_owners[k].append(entry)
 
+    if cache_path and len(cache_dict) != initial_cache_len:
+        try:
+            cache_path.write_text(json.dumps(cache_dict, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
     conflicts: list[ConflictGroup] = []
     for key, owners in sorted(asset_owners.items()):
         if len(owners) > 1:
-            # UE4 mounts paks alphabetically by filename (with _P suffix taking precedence)
             ordered = sorted(owners, key=lambda e: (e.name.lower().endswith("_p.pak"), e.name.lower()))
             winner = ordered[-1].rel_path
             conflicts.append(
@@ -335,36 +448,48 @@ def toggle_mod(mods_dir: Path, rel_path: str, enable: bool) -> dict[str, Any]:
 
 
 def organize_mods_by_category(mods_dir: Path, apply: bool = False) -> dict[str, Any]:
-    """Plan or execute organizing top-level .pak (+ .sig / .json) into category folders inside ~mods."""
+    """Organize loose or miscategorized .pak (+ .sig / .json) files into their true 01..06 category folders."""
     catalog = scan_mods_dir(mods_dir)
     moves: list[dict[str, str]] = []
     mods_root = mods_dir.resolve()
+    known_cats = set(CATEGORY_META.keys())
 
     for m in catalog["mods"]:
         rel = m["rel_path"]
         cat = m["category"]
-        # Already inside its target category folder
-        if rel.startswith(cat + "/"):
+        parts = rel.split("/")
+
+        # Already inside its correct category folder
+        if parts[0] == cat:
             continue
-        # Only auto-move top-level loose files; preserve author-grouped subfolders unless already in another category
-        if "/" in rel:
+
+        # Move either top-level loose files OR files sitting inside a WRONG 01..06 category folder
+        if len(parts) > 1 and parts[0] not in known_cats:
             continue
 
         src_pak = mods_root / rel
-        dest_dir = mods_root / cat
-        dest_pak = dest_dir / src_pak.name
-        moves.append({"src": rel, "dst": f"{cat}/{src_pak.name}", "category": cat})
+        sub_rel = "/".join(parts[1:]) if (len(parts) > 1 and parts[0] in known_cats) else src_pak.name
+        dest_pak = mods_root / cat / sub_rel
+        moves.append({"src": rel, "dst": f"{cat}/{sub_rel}", "category": cat})
 
-        # Companion .sig and .json
-        base_name = m["name"][:-4]  # strip .pak
+        base_name = m["name"][:-4]
         companions = [src_pak.with_name(base_name + ".sig"), src_pak.with_name(base_name + ".json")]
 
         if apply:
-            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest_pak.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src_pak), str(dest_pak))
             for comp in companions:
                 if comp.exists():
-                    shutil.move(str(comp), str(dest_dir / comp.name))
+                    shutil.move(str(comp), str(dest_pak.parent / comp.name))
+
+    if apply:
+        # Clean up any empty directories left behind after moving miscategorized files
+        for d in sorted([p for p in mods_root.rglob("*") if p.is_dir()], key=lambda x: len(x.parts), reverse=True):
+            try:
+                if not any(d.iterdir()):
+                    d.rmdir()
+            except Exception:
+                pass
 
     return {
         "applied": apply,

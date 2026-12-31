@@ -292,6 +292,50 @@ class TestGltfTextureResolver(unittest.TestCase):
         self.assertEqual(mapped[1][1], Path("T_chr_body_cos021_a_01.png"))
         self.assertTrue(mapped[2][2])  # is_outline
 
+    def test_dummy_material_slot_recovery_and_gpa_filtering(self) -> None:
+        from tools.desktop_app.gltf_loader import _resolve_dummy_material_slots
+        from tools.ue4_mod_cli.mod_catalog import extract_previewable_sk_meshes
+
+        # 1. GPA skirt physics uassets must never be listed as previewable 3D SK_ meshes
+        sk_body, sk_hair = extract_previewable_sk_meshes(
+            [
+                "StarlitSeason/Content/Model/Character/Body/Cos/chr_body_cos001/Mesh/GPA_chr_body_cos001_a_01.uasset",
+                "StarlitSeason/Content/Model/Character/Chr/chr0101/Texture/T_chr_chr0101_skin.uasset",
+            ],
+            authoritative=True,
+        )
+        self.assertEqual(sk_body, [])
+        self.assertEqual(sk_hair, [])
+
+        # 2. Exact recovery of UModel dummy_material_K via dump_mats + LODMaterialMap (8_Translucent_Shirt pattern)
+        dump_mats = [
+            "MI_chr_body_cos021_a_skin",
+            "MI_chr_body_cos021_a_nail",
+            "MI_chr_body_cos021_a_01_A",
+            "MI_chr_body_cos021_a_01_B",
+            "MI_chr_body_cos021_a_01_C",
+            "MI_chr_body_cos021_skin_outline",
+            "MI_chr_body_cos021_a_01_outline",
+        ]
+        lod_map = [-1, -1, -1, -1, -1, 1, 0, 0, 5]
+        raw_mats = [
+            "MI_chr_body_cos021_a_skin",
+            "MI_chr_body_cos021_a_01_A",
+            "dummy_material_2",
+            "dummy_material_3",
+            "dummy_material_4",
+            "dummy_material_5",
+            "MI_chr_body_cos021_a_skin",
+            "MI_chr_body_cos021_a_skin",
+            "dummy_material_8",
+        ]
+        recovered = _resolve_dummy_material_slots(raw_mats, dump_mats, lod_map, [])
+        self.assertEqual(recovered[2], "MI_chr_body_cos021_a_01_B")
+        self.assertEqual(recovered[3], "MI_chr_body_cos021_a_01_C")
+        self.assertEqual(recovered[4], "MI_chr_body_cos021_a_01_outline")
+        self.assertEqual(recovered[5], "MI_chr_body_cos021_a_nail")
+        self.assertEqual(recovered[8], "MI_chr_body_cos021_skin_outline")
+
 
 class TestHeadlessCookerAndVisualGate(unittest.TestCase):
     def test_host_uproject_and_harvest_stripping(self) -> None:
