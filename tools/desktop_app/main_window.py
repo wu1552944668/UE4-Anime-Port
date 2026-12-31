@@ -415,7 +415,7 @@ class StarlitMakerWindow(QMainWindow):
 
         self.nav_rail = QListWidget()
         self.nav_rail.setObjectName("navRail")
-        self.nav_rail.setFixedWidth(122)
+        self.nav_rail.setFixedWidth(136)
         self.nav_rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         nav_items = [
             "🎥 01 镜头",
