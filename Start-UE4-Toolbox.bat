@@ -4,7 +4,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ============================================================
-echo   UE4-Anime-Port Toolbox (Starlit Season Mod Manager & Studio)
+echo   UE4-Anime-Port 3D Maker (Starlit Season)
 echo ============================================================
 
 where python >nul 2>&1
@@ -16,16 +16,25 @@ if errorlevel 1 (
 
 if not exist "ue4port.config.json" (
     if exist "ue4port.config.example.json" (
-        echo [INFO] ue4port.config.json not found, copying from ue4port.config.example.json...
         copy /Y "ue4port.config.example.json" "ue4port.config.json" >nul
     )
 )
 
-echo [INFO] Starting local Web Toolbox at http://127.0.0.1:8765 ...
-echo [INFO] Close this window or press Ctrl+C to stop the server.
-python -m tools.ue4_mod_cli toolbox --config ue4port.config.json --port 8765 --open
+set "URL=http://127.0.0.1:8765"
+echo [INFO] Starting Maker backend at %URL% ...
+
+:: Launch frameless desktop app window via Edge or Chrome after 1.5s delay
+set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if exist "%EDGE%" (
+    start "" cmd /c "timeout /t 1 /nobreak >nul && start \"\" \"%EDGE%\" --app=%URL% --window-size=1400,860"
+) else (
+    start "" cmd /c "timeout /t 1 /nobreak >nul && start \"\" %URL%"
+)
+
+python -m tools.ue4_mod_cli toolbox --config ue4port.config.json --port 8765
 if errorlevel 1 (
-    echo [ERROR] Toolbox exited with an error.
+    echo [ERROR] Maker exited with an error.
     pause
 )
 endlocal

@@ -18,6 +18,10 @@ from tools.ue4_mod_cli.asset_db import (
     create_costume_mod_scaffold,
     enrich_catalog_with_mods,
 )
+from tools.ue4_mod_cli.card_codec import (
+    embed_card_in_png,
+    extract_card_from_png,
+)
 from tools.ue4_mod_cli.mod_catalog import (
     organize_mods_by_category,
     scan_mods_dir,
@@ -246,6 +250,28 @@ class TestAssetDatabaseAndScaffold(unittest.TestCase):
             self.assertTrue(Path(res["mesh_dir"]).exists())
             self.assertTrue(Path(res["texture_dir"]).exists())
             self.assertTrue((Path(res["staging_root"]) / "scaffold_manifest.json").exists())
+
+
+class TestPngCardCodec(unittest.TestCase):
+    def test_embed_and_extract_roundtrip(self) -> None:
+        # Minimal valid 1x1 transparent PNG
+        import base64
+
+        minimal_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        card = {"name": "HarukaCard", "idol_id": "chr0101", "body": {"glamor_scale": 1.35}}
+        encoded = embed_card_in_png(minimal_png, card)
+        decoded = extract_card_from_png(encoded)
+        self.assertEqual(decoded["name"], "HarukaCard")
+        self.assertEqual(decoded["body"]["glamor_scale"], 1.35)
+
+        # Re-embedding updates without duplicating chunks
+        card2 = {"name": "MikiCard", "idol_id": "chr0102", "body": {"glamor_scale": 1.6}}
+        encoded2 = embed_card_in_png(encoded, card2)
+        decoded2 = extract_card_from_png(encoded2)
+        self.assertEqual(decoded2["name"], "MikiCard")
+        self.assertEqual(decoded2["body"]["glamor_scale"], 1.6)
 
 
 if __name__ == "__main__":

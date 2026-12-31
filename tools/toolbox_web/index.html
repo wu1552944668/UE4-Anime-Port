@@ -3,611 +3,910 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>UE4-Anime-Port 工具箱 — 星耀季节 Mod 管理与参数工坊</title>
+<title>UE4-Anime-Port Maker — 星耀季节 3D 捏人参数台</title>
 <style>
   :root {
-    --bg: #0f1117;
-    --panel: #181c26;
-    --panel-2: #1f2432;
-    --border: #2c3347;
-    --text: #e6e9f2;
-    --muted: #94a0b8;
-    --accent: #6c8cff;
-    --accent-2: #4dd0e1;
+    --bg: #11131b;
+    --glass: rgba(22, 26, 38, 0.88);
+    --glass-2: rgba(31, 37, 54, 0.92);
+    --border: rgba(145, 164, 214, 0.2);
+    --text: #eef1fa;
+    --muted: #98a4c2;
+    --pink: #ff6fa5;
+    --pink-soft: rgba(255, 111, 165, 0.16);
+    --cyan: #56ccf2;
     --ok: #3ddc84;
     --warn: #ffb74d;
     --danger: #ff6b6b;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.5;
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 60% 35%, #232a42 0%, #121520 60%, #0b0d14 100%);
+    color: var(--text);
   }
-  header {
-    background: var(--panel); border-bottom: 1px solid var(--border);
-    padding: 16px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  #stageCanvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab;
   }
-  h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
-  .subtitle { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .stats { display: flex; gap: 10px; flex-wrap: wrap; }
-  .pill {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px;
-    padding: 5px 12px; font-size: 12px; color: var(--text);
+  #stageCanvas:active { cursor: grabbing; }
+
+  /* Koikatsu-style Left Icon Rail */
+  .icon-rail {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 72px; z-index: 20;
+    background: rgba(15, 18, 28, 0.95); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 8px;
   }
-  .pill.danger { border-color: rgba(255,107,107,.5); color: var(--danger); }
-  .pill.ok { border-color: rgba(61,220,132,.4); color: var(--ok); }
-  .tabs {
-    display: flex; gap: 6px; padding: 12px 24px 0; border-bottom: 1px solid var(--border); background: var(--panel);
+  .brand-badge {
+    width: 46px; height: 46px; border-radius: 12px; margin-bottom: 8px;
+    background: linear-gradient(135deg, var(--pink), #8b5cf6);
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(255,111,165,0.35);
   }
-  .tab {
-    padding: 10px 16px; cursor: pointer; border: none; background: transparent; color: var(--muted);
-    font-size: 14px; border-bottom: 2px solid transparent; transition: .15s;
+  .rail-btn {
+    width: 56px; height: 54px; border-radius: 12px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 11px; transition: .15s;
   }
-  .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-  main { padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; align-items: center; }
-  input[type="text"], select {
-    background: var(--panel); border: 1px solid var(--border); color: var(--text);
-    padding: 8px 12px; border-radius: 8px; font-size: 13px;
+  .rail-btn .ic { font-size: 18px; line-height: 1; }
+  .rail-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+  .rail-btn.active {
+    background: var(--pink-soft); border-color: rgba(255,111,165,0.55); color: #fff; font-weight: 600;
   }
+
+  /* Left Translucent Inspector Drawer */
+  .drawer {
+    position: fixed; top: 14px; left: 86px; bottom: 78px; width: 370px; z-index: 15;
+    background: var(--glass); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px;
+    display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+    transition: width .2s ease;
+  }
+  .drawer.wide { width: min(760px, calc(100vw - 110px)); }
+  .drawer-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(255,255,255,0.03);
+  }
+  .drawer-head h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .drawer-body { padding: 14px 16px; overflow-y: auto; flex: 1; }
+
+  /* Right Top Card Info Pill */
+  .top-right-hud {
+    position: fixed; top: 14px; right: 18px; z-index: 15;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .hud-pill {
+    background: var(--glass); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 14px; font-size: 12px; color: var(--text);
+  }
+  .hud-pill.ok { border-color: rgba(61,220,132,0.45); color: var(--ok); }
+  .hud-pill.danger { border-color: rgba(255,107,107,0.5); color: var(--danger); }
+
+  /* Bottom Floating Koikatsu Control Bar */
+  .bottom-bar {
+    position: fixed; left: 86px; right: 18px; bottom: 14px; height: 52px; z-index: 20;
+    background: var(--glass); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 14px; gap: 10px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  }
+  .cam-views, .main-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+
   button {
-    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
-    padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; transition: .15s;
+    background: var(--glass-2); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; transition: .15s;
   }
-  button:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #0c1020; font-weight: 600; }
-  button.danger { background: rgba(255,107,107,.15); border-color: var(--danger); color: var(--danger); }
-  .cat-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-  .cat-btn { padding: 5px 12px; border-radius: 999px; font-size: 12px; }
-  .cat-btn.active { background: var(--accent); color: #0c1020; border-color: var(--accent); font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 10px; overflow: hidden; }
-  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
-  th { background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 12px; }
-  tr.disabled { opacity: 0.55; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; background: var(--panel-2); border: 1px solid var(--border); }
-  .badge.conflict { background: rgba(255,107,107,.15); border-color: rgba(255,107,107,.45); color: var(--danger); }
-  .badge.ok { background: rgba(61,220,132,.12); border-color: rgba(61,220,132,.4); color: var(--ok); }
-  .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-    padding: 16px; margin-bottom: 14px;
+  button:hover { border-color: var(--pink); }
+  button.primary {
+    background: linear-gradient(135deg, var(--pink), #ff4f8b);
+    border-color: transparent; color: #fff; font-weight: 600;
   }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
-  .slider-row { margin-bottom: 14px; }
-  .slider-row label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
-  .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
-  pre {
-    background: #0b0d12; border: 1px solid var(--border); border-radius: 8px;
-    padding: 12px; font-size: 12px; overflow: auto; max-height: 420px; color: #bfe0ff;
+  button.primary:hover { filter: brightness(1.08); }
+  button.cyan {
+    background: linear-gradient(135deg, #38bdf8, #6366f1);
+    border-color: transparent; color: #fff; font-weight: 600;
   }
-  .hidden { display: none; }
+  button.mini { padding: 3px 8px; font-size: 11px; }
+
+  /* Koikatsu Slider Control */
+  .sec-title {
+    font-size: 12px; color: var(--pink); font-weight: 700; letter-spacing: 0.4px;
+    margin: 14px 0 8px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,111,165,0.2);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .sec-title:first-child { margin-top: 0; }
+  .kk-slider {
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 8px;
+  }
+  .kk-slider-top {
+    display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px;
+  }
+  .kk-slider-controls { display: flex; align-items: center; gap: 8px; }
+  .kk-slider input[type="range"] { flex: 1; accent-color: var(--pink); cursor: pointer; }
+  .kk-slider input[type="number"] {
+    width: 62px; background: #0f121b; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: right;
+  }
+  input[type="text"], select {
+    background: #0f121b; border: 1px solid var(--border); color: var(--text);
+    padding: 7px 10px; border-radius: 8px; font-size: 12px; width: 100%;
+  }
+
+  .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+  .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .kk-card {
+    background: rgba(15,18,28,0.85); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; cursor: pointer; transition: .15s;
+  }
+  .kk-card:hover { border-color: var(--pink); transform: translateY(-2px); }
+  .kk-card img { width: 100%; aspect-ratio: 3/4; object-fit: cover; display: block; background: #0b0d14; }
+  .kk-card-meta { padding: 8px; font-size: 12px; }
+
+  .item-row {
+    background: rgba(15,18,28,0.75); border: 1px solid var(--border); border-radius: 9px;
+    padding: 9px 11px; margin-bottom: 7px; font-size: 12px;
+  }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; background: rgba(255,255,255,0.07); }
+  .badge.conflict { background: rgba(255,107,107,0.18); color: var(--danger); }
+  .badge.ok { background: rgba(61,220,132,0.15); color: var(--ok); }
+  .hidden { display: none !important; }
+
+  .drop-overlay {
+    position: fixed; inset: 0; z-index: 99; background: rgba(255, 111, 165, 0.22);
+    backdrop-filter: blur(6px); border: 3px dashed var(--pink);
+    display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700;
+  }
   .toast {
-    position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--accent);
-    padding: 10px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    position: fixed; top: 64px; right: 18px; z-index: 50;
+    background: rgba(20, 24, 36, 0.96); border: 1px solid var(--pink);
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
   }
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <h1>UE4-Anime-Port 工具箱</h1>
-    <div class="subtitle" id="modsDirLabel">正在加载 ~mods 目录...</div>
-  </div>
-  <div class="stats" id="statsBar"></div>
-</header>
 
-<div class="tabs">
-  <button class="tab active" data-tab="catalog">1. Mod 分类总览 & 开关</button>
-  <button class="tab" data-tab="conflicts">2. 冲突诊断 & 一键去重</button>
-  <button class="tab" data-tab="studio">3. 直观参数工坊 (Maker 风格)</button>
-  <button class="tab" data-tab="library">4. 服装 / 偶像 / 歌曲资产库</button>
+<canvas id="stageCanvas"></canvas>
+
+<!-- Left Koikatsu Icon Rail -->
+<nav class="icon-rail">
+  <div class="brand-badge">UE4<br>KK</div>
+  <button class="rail-btn active" data-panel="body"><span class="ic">🧍</span><span>身体</span></button>
+  <button class="rail-btn" data-panel="physics"><span class="ic">✨</span><span>物理</span></button>
+  <button class="rail-btn" data-panel="camera"><span class="ic">🎥</span><span>镜头</span></button>
+  <button class="rail-btn" data-panel="costumes"><span class="ic">👗</span><span>服装库</span></button>
+  <button class="rail-btn" data-panel="cards"><span class="ic">🃏</span><span>卡片库</span></button>
+  <button class="rail-btn" data-panel="mods"><span class="ic">🧩</span><span>Mod</span></button>
+</nav>
+
+<!-- Top-Right Live Status HUD -->
+<div class="top-right-hud">
+  <span class="hud-pill" id="hudCardName">当前方案: StarlitCustom</span>
+  <span class="hud-pill" id="hudModStats">加载中...</span>
+  <span class="hud-pill" id="hudBuildReady">打包链路检测中...</span>
 </div>
 
-<main>
-  <!-- TAB 1: CATALOG -->
-  <section id="tab-catalog">
-    <div class="toolbar">
-      <input type="text" id="searchInput" placeholder="搜索 Mod 名称 / 用途 / 资产名 (如 MD_BodyType, cos021)..." style="min-width:300px;" />
-      <label style="font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px;">
-        <input type="checkbox" id="onlyConflictCheck" /> 仅看冲突项
-      </label>
-      <button onclick="loadCatalog()">刷新扫描</button>
-      <button class="primary" onclick="previewOrganize()">按分类整理根目录散落 Mod</button>
-    </div>
-    <div class="cat-bar" id="catBar"></div>
-    <div id="organizePreviewBox" class="card hidden"></div>
-    <table>
-      <thead>
-        <tr>
-          <th style="width:90px;">状态</th>
-          <th style="width:130px;">分类</th>
-          <th>Mod 路径 & 文件名</th>
-          <th>自动识别用途（中文说明）</th>
-          <th style="width:95px;">体积</th>
-          <th style="width:120px;">冲突 / 签名</th>
-        </tr>
-      </thead>
-      <tbody id="modsTableBody"></tbody>
-    </table>
-  </section>
+<!-- Left Floating Inspector Panel -->
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <h2 id="drawerTitle">身体参数 (Body)</h2>
+    <button class="mini" onclick="toggleDrawerWide()" id="wideBtn">展开</button>
+  </div>
+  <div class="drawer-body">
 
-  <!-- TAB 2: CONFLICTS -->
-  <section id="tab-conflicts" class="hidden">
-    <div class="card" style="border-color: rgba(108,140,255,.4);">
-      <strong>为什么会冲突？</strong> UE4 加载 <code>~mods</code> 时，如果多个 <code>.pak</code> 包含同一个 <code>.uasset</code>（例如 <code>MD_BodyType</code> 或 <code>S4UPhotoModeConfig</code>），后加载的会直接覆盖先加载的。你可以点右侧按钮<strong>只保留你想生效的那一个</strong>（其余会安全改为 <code>.pak.disabled</code>，随时可恢复）。
-    </div>
-    <div id="conflictsList"></div>
-  </section>
-
-  <!-- TAB 3: PARAMETER STUDIO -->
-  <section id="tab-studio" class="hidden">
-    <div class="grid-2">
-      <div class="card">
-        <h3 style="margin-top:0;">参数滑块（生成统一合并补丁）</h3>
-        <p style="font-size:12px; color:var(--muted);">
-          像恋活 Maker 一样直观套用预设或拖动滑块，把零散的镜头、胸部物理、体型 Mod 合并成单一 <code>zz_UE4AnimePort_CustomParams.pak</code>。
-        </p>
-
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-          <button onclick="applyQuickPreset('low_angle')">预设：低角度自由视角</button>
-          <button onclick="applyQuickPreset('soft_physics')">预设：柔和增强物理</button>
-          <button onclick="applyQuickPreset('petite')">预设：娇小体型 (0.90x)</button>
-          <button onclick="applyQuickPreset('vanilla')">恢复原版默认</button>
+    <!-- PANEL: BODY -->
+    <div id="panel-body">
+      <div class="sec-title"><span>角色方案信息</span></div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+        <div>
+          <div style="font-size:11px; color:var(--muted); margin-bottom:3px;">卡片 / Mod 名称</div>
+          <input type="text" id="cardNameInput" value="StarlitCustom" />
         </div>
-
-        <div class="slider-row">
-          <label><span>方案名称</span></label>
-          <input type="text" id="presetName" value="starlit_unified_params" style="width:100%;" />
-        </div>
-
-        <h4 style="color:var(--accent-2); margin:16px 0 8px;">摄像头 (S4UPhotoModeConfig — 已实测真实字段)</h4>
-        <div class="slider-row">
-          <label><span>最低俯仰角 LimitPitchDown (低角度)</span><strong id="v_minPitch">-100°</strong></label>
-          <input type="range" id="s_minPitch" min="-120" max="0" step="5" value="-100" />
-        </div>
-        <div class="slider-row">
-          <label><span>最高仰角 LimitPitchUp</span><strong id="v_maxPitch">100°</strong></label>
-          <input type="range" id="s_maxPitch" min="10" max="120" step="5" value="100" />
-        </div>
-        <div class="slider-row">
-          <label><span>最低机位高度 CameraLocationLimitBottom</span><strong id="v_minHeight">-100</strong></label>
-          <input type="range" id="s_minHeight" min="-150" max="100" step="10" value="-100" />
-        </div>
-        <div class="slider-row">
-          <label><span>最大缩放距离 LimitZoomMax</span><strong id="v_maxDist">250</strong></label>
-          <input type="range" id="s_maxDist" min="100" max="500" step="10" value="250" />
-        </div>
-
-        <h4 style="color:var(--accent-2); margin:16px 0 8px;">胸部物理 (MD_PhysicsCharaBustParam)</h4>
-        <div class="slider-row">
-          <label><span>弹簧刚度倍率 SpringStiffness (越低越软)</span><strong id="v_stiff">0.85x</strong></label>
-          <input type="range" id="s_stiff" min="0.3" max="1.5" step="0.05" value="0.85" />
-        </div>
-        <div class="slider-row">
-          <label><span>阻尼倍率 DampingRatio (越低晃动越久)</span><strong id="v_damp">0.80x</strong></label>
-          <input type="range" id="s_damp" min="0.3" max="1.5" step="0.05" value="0.80" />
-        </div>
-
-        <h4 style="color:var(--accent-2); margin:16px 0 8px;">体型与裙摆 (MD_BodyType)</h4>
-        <div class="slider-row">
-          <label><span>全局身高缩放倍率 HeightScale</span><strong id="v_height">1.00x</strong></label>
-          <input type="range" id="s_height" min="0.7" max="1.2" step="0.02" value="1.00" />
-        </div>
-
-        <div style="display:flex; gap:10px; margin-top:16px;">
-          <button class="primary" onclick="savePresetSpec()">保存统一参数方案到 runs/presets/</button>
-          <button onclick="resetSliders()">恢复默认</button>
+        <div>
+          <div style="font-size:11px; color:var(--muted); margin-bottom:3px;">目标偶像参考</div>
+          <select id="idolSelect"></select>
         </div>
       </div>
 
-      <div class="card">
-        <h3 style="margin-top:0;">实时补丁 JSON 预览 & 打包状态</h3>
-        <div id="toolsReadyBar" style="margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap;"></div>
-        <pre id="presetJsonPreview"></pre>
+      <div class="sec-title">
+        <span>体型与胸围 (MD_BodyType.glamor)</span>
+        <label style="font-size:11px; color:var(--text); font-weight:normal;">
+          <input type="checkbox" id="en_body" checked /> 写入 Mod
+        </label>
+      </div>
+      <div class="preset-grid">
+        <button onclick="setBodyPreset(0.75)">纤细 (0.75x)</button>
+        <button onclick="setBodyPreset(1.0)">原版标准 (1.00x)</button>
+        <button onclick="setBodyPreset(1.35)">丰满 (1.35x)</button>
+        <button onclick="setBodyPreset(1.75)">极致 (1.75x)</button>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>胸围形态倍率 (glamor)</span><button class="mini" onclick="setVal('glamor_scale', 1.0)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_glamor_scale" min="0.4" max="2.2" step="0.05" value="1.15" />
+          <input type="number" id="n_glamor_scale" step="0.05" value="1.15" />
+        </div>
+      </div>
+
+      <div class="sec-title"><span>3D 舞台预览外观（仅预览）</span></div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>舞台服装预览色 & 发色</span></div>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <label style="font-size:11px;">发色 <input type="color" id="c_hair" value="#f5a6c6" /></label>
+          <label style="font-size:11px;">服装主色 <input type="color" id="c_outfit" value="#4f7cff" /></label>
+          <label style="font-size:11px;">肤色 <input type="color" id="c_skin" value="#ffe0cc" /></label>
+        </div>
       </div>
     </div>
-  </section>
 
-  <!-- TAB 4: ASSET & COSTUME LIBRARY -->
-  <section id="tab-library" class="hidden">
-    <div class="toolbar">
-      <input type="text" id="assetSearchInput" placeholder="搜索偶像名 / 服装名 / cos019 / chr0105 / 歌曲..." style="min-width:320px;" />
-      <button class="cat-btn active" id="libBtnCostumes" onclick="setLibView('costumes')">服装库 (108)</button>
-      <button class="cat-btn" id="libBtnIdols" onclick="setLibView('idols')">偶像库 (35)</button>
-      <button class="cat-btn" id="libBtnSongs" onclick="setLibView('songs')">歌曲库 (29)</button>
+    <!-- PANEL: PHYSICS -->
+    <div id="panel-physics" class="hidden">
+      <div class="sec-title">
+        <span>胸部物理 (MD_PhysicsCharaBustParam)</span>
+        <label style="font-size:11px; color:var(--text); font-weight:normal;">
+          <input type="checkbox" id="en_physics" checked /> 写入 Mod
+        </label>
+      </div>
+      <div class="preset-grid">
+        <button onclick="setPhysicsPreset(1.0, 1.0, 1.0)">原版默认</button>
+        <button onclick="setPhysicsPreset(1.2, 0.75, 1.2)">自然柔和</button>
+        <button onclick="setPhysicsPreset(1.5, 0.55, 1.5)">强弹性晃动</button>
+        <button onclick="triggerBounce()">测试 3D 晃动</button>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>质量惯性倍率 (Mass)</span><button class="mini" onclick="setVal('mass_scale', 1.0)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_mass_scale" min="0.4" max="2.5" step="0.05" value="1.20" />
+          <input type="number" id="n_mass_scale" step="0.05" value="1.20" />
+        </div>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>阻尼倍率 (LinearDamping 越低晃越久)</span><button class="mini" onclick="setVal('damping_scale', 1.0)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_damping_scale" min="0.2" max="2.0" step="0.05" value="0.75" />
+          <input type="number" id="n_damping_scale" step="0.05" value="0.75" />
+        </div>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>速度上限倍率 (MaxLinearVelocity)</span><button class="mini" onclick="setVal('max_velocity_scale', 1.0)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_max_velocity_scale" min="0.5" max="2.5" step="0.05" value="1.20" />
+          <input type="number" id="n_max_velocity_scale" step="0.05" value="1.20" />
+        </div>
+      </div>
     </div>
-    <div id="scaffoldResultBox" class="card hidden"></div>
-    <table>
-      <thead id="libTableHead"></thead>
-      <tbody id="libTableBody"></tbody>
-    </table>
-  </section>
-</main>
 
+    <!-- PANEL: CAMERA -->
+    <div id="panel-camera" class="hidden">
+      <div class="sec-title">
+        <span>鉴赏镜头 (S4UPhotoModeConfig)</span>
+        <label style="font-size:11px; color:var(--text); font-weight:normal;">
+          <input type="checkbox" id="en_camera" checked /> 写入 Mod
+        </label>
+      </div>
+      <div class="preset-grid">
+        <button onclick="setCamPreset('low')">低角度完全解锁</button>
+        <button onclick="setCamPreset('wide')">广角全景鉴赏</button>
+        <button onclick="setCamPreset('portrait')">人像特写 (85mm)</button>
+        <button onclick="setCamPreset('vanilla')">恢复安全默认</button>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>最低俯仰角 (LimitPitchDown)</span><button class="mini" onclick="setVal('limit_pitch_down', -100)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_limit_pitch_down" min="-120" max="0" step="5" value="-100" />
+          <input type="number" id="n_limit_pitch_down" step="5" value="-100" />
+        </div>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>最高仰角 (LimitPitchUp)</span><button class="mini" onclick="setVal('limit_pitch_up', 100)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_limit_pitch_up" min="10" max="120" step="5" value="100" />
+          <input type="number" id="n_limit_pitch_up" step="5" value="100" />
+        </div>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>最低机位高度 (BottomLimit)</span><button class="mini" onclick="setVal('bottom_limit', -100)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_bottom_limit" min="-150" max="100" step="10" value="-100" />
+          <input type="number" id="n_bottom_limit" step="10" value="-100" />
+        </div>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>最大缩放距离 (LimitZoomMax)</span><button class="mini" onclick="setVal('limit_zoom_max', 250)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_limit_zoom_max" min="100" max="500" step="10" value="250" />
+          <input type="number" id="n_limit_zoom_max" step="10" value="250" />
+        </div>
+      </div>
+      <div class="kk-slider">
+        <div class="kk-slider-top"><span>默认焦距 (DefaultFreeFocalLength mm)</span><button class="mini" onclick="setVal('focal_length', 50)">重置</button></div>
+        <div class="kk-slider-controls">
+          <input type="range" id="r_focal_length" min="20" max="120" step="2" value="50" />
+          <input type="number" id="n_focal_length" step="2" value="50" />
+        </div>
+      </div>
+    </div>
+
+    <!-- PANEL: COSTUMES LIBRARY -->
+    <div id="panel-costumes" class="hidden">
+      <div style="display:flex; gap:6px; margin-bottom:10px;">
+        <input type="text" id="cosSearch" placeholder="搜索 108 套服装 (如 cos019, 私服, ゆかた)..." />
+      </div>
+      <div id="costumesList"></div>
+    </div>
+
+    <!-- PANEL: PNG CARDS GALLERY -->
+    <div id="panel-cards" class="hidden">
+      <div class="sec-title">
+        <span>PNG 人物/方案卡库（支持直接拖入 .png 读卡）</span>
+        <button class="mini" onclick="loadCards()">刷新</button>
+      </div>
+      <div id="cardsGrid" class="card-grid"></div>
+    </div>
+
+    <!-- PANEL: MODS MANAGER -->
+    <div id="panel-mods" class="hidden">
+      <div style="display:flex; gap:6px; margin-bottom:8px;">
+        <input type="text" id="modSearch" placeholder="搜索 Mod / 冲突资产..." />
+        <button onclick="previewOrganize()">归类整理</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:10px; font-size:12px;">
+        <label><input type="checkbox" id="onlyConflicts" /> 仅显示冲突项</label>
+        <button class="mini" onclick="loadCatalog()">刷新扫描</button>
+      </div>
+      <div id="orgPreview" class="item-row hidden"></div>
+      <div id="modsList"></div>
+    </div>
+
+  </div>
+</aside>
+
+<!-- Bottom Floating Control Bar -->
+<footer class="bottom-bar">
+  <div class="cam-views">
+    <span style="font-size:11px; color:var(--muted); margin-right:4px;">视角:</span>
+    <button class="mini" onclick="setView('full')">全身</button>
+    <button class="mini" onclick="setView('upper')">半身</button>
+    <button class="mini" onclick="setView('face')">脸部</button>
+    <button class="mini" onclick="setView('low')">低角度</button>
+    <button class="mini" onclick="setView('back')">背面</button>
+    <button class="mini" onclick="setView('full')">重置</button>
+  </div>
+  <div class="main-actions">
+    <input type="file" id="cardFileInput" accept="image/png" class="hidden" />
+    <button onclick="document.getElementById('cardFileInput').click()">📂 读取 PNG 卡片</button>
+    <button class="cyan" onclick="savePngCard()">📸 存为 PNG 卡片</button>
+    <button class="primary" onclick="buildAndDeployPak(true)" id="buildBtn">⚡ 一键生成并部署 Mod (.pak)</button>
+  </div>
+</footer>
+
+<div id="dropOverlay" class="drop-overlay hidden">松开鼠标读取 UE4-Anime-Port PNG 卡片</div>
 <div id="toast" class="toast hidden"></div>
 
 <script>
+// ============================================================================
+// 1. State & Bidirectional Slider Binding
+// ============================================================================
+const STATE = {
+  name: 'StarlitCustom',
+  idol_id: 'chr0101',
+  costume_id: 'cos001A',
+  preview: { hair: '#f5a6c6', outfit: '#4f7cff', skin: '#ffe0cc' },
+  body: { enabled: true, glamor_scale: 1.15 },
+  physics: { enabled: true, mass_scale: 1.20, damping_scale: 0.75, max_velocity_scale: 1.20 },
+  camera: {
+    enabled: true, limit_pitch_down: -100, limit_pitch_up: 100, limit_yaw: 360,
+    bottom_limit: -100, limit_zoom_max: 250, free_move_xy: 500, free_move_height: 500, focal_length: 50
+  }
+};
+
+const SLIDER_MAP = {
+  glamor_scale: ['body', 'glamor_scale'],
+  mass_scale: ['physics', 'mass_scale'],
+  damping_scale: ['physics', 'damping_scale'],
+  max_velocity_scale: ['physics', 'max_velocity_scale'],
+  limit_pitch_down: ['camera', 'limit_pitch_down'],
+  limit_pitch_up: ['camera', 'limit_pitch_up'],
+  bottom_limit: ['camera', 'bottom_limit'],
+  limit_zoom_max: ['camera', 'limit_zoom_max'],
+  focal_length: ['camera', 'focal_length'],
+};
+
 let catalogData = null;
-let assetDbData = null;
-let selectedCategory = 'ALL';
-let libView = 'costumes';
+let assetDb = null;
 
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.remove('hidden');
-  clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.add('hidden'), 3600);
 }
 
-function fmtSize(b) {
-  if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
-  if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
-  if (b >= 1e3) return (b / 1e3).toFixed(1) + ' KB';
-  return b + ' B';
+function setVal(key, val) {
+  const num = Number(val);
+  const [grp, prop] = SLIDER_MAP[key];
+  STATE[grp][prop] = num;
+  const r = document.getElementById('r_' + key);
+  const n = document.getElementById('n_' + key);
+  if (r) r.value = num;
+  if (n) n.value = num;
+  if (grp === 'physics') triggerBounce();
+  if (key === 'limit_pitch_down') cam.pitch = Math.max(-0.55, (num / 120) * 0.55);
+  if (key === 'focal_length') cam.fovScale = num / 50;
 }
 
-document.querySelectorAll('.tab').forEach(btn => {
+Object.keys(SLIDER_MAP).forEach(key => {
+  const r = document.getElementById('r_' + key);
+  const n = document.getElementById('n_' + key);
+  if (r) r.addEventListener('input', e => setVal(key, e.target.value));
+  if (n) n.addEventListener('change', e => setVal(key, e.target.value));
+});
+
+['body', 'physics', 'camera'].forEach(g => {
+  document.getElementById('en_' + g).addEventListener('change', e => { STATE[g].enabled = e.target.checked; });
+});
+document.getElementById('cardNameInput').addEventListener('input', e => {
+  STATE.name = e.target.value.trim() || 'StarlitCustom';
+  document.getElementById('hudCardName').textContent = '当前方案: ' + STATE.name;
+});
+document.getElementById('idolSelect').addEventListener('change', e => { STATE.idol_id = e.target.value; });
+['hair', 'outfit', 'skin'].forEach(k => {
+  document.getElementById('c_' + k).addEventListener('input', e => { STATE.preview[k] = e.target.value; });
+});
+
+function syncUiFromState() {
+  document.getElementById('cardNameInput').value = STATE.name;
+  document.getElementById('hudCardName').textContent = '当前方案: ' + STATE.name;
+  if (document.getElementById('idolSelect').options.length) document.getElementById('idolSelect').value = STATE.idol_id;
+  ['body', 'physics', 'camera'].forEach(g => {
+    document.getElementById('en_' + g).checked = !!STATE[g].enabled;
+  });
+  Object.entries(SLIDER_MAP).forEach(([k, [g, p]]) => {
+    const v = STATE[g][p];
+    document.getElementById('r_' + k).value = v;
+    document.getElementById('n_' + k).value = v;
+  });
+  ['hair', 'outfit', 'skin'].forEach(k => {
+    if (STATE.preview && STATE.preview[k]) document.getElementById('c_' + k).value = STATE.preview[k];
+  });
+}
+
+function setBodyPreset(g) { setVal('glamor_scale', g); triggerBounce(); toast(`已套用体型预设 glamor=${g}x`); }
+function setPhysicsPreset(m, d, v) {
+  setVal('mass_scale', m); setVal('damping_scale', d); setVal('max_velocity_scale', v);
+  triggerBounce(); toast('已套用物理预设');
+}
+function setCamPreset(kind) {
+  if (kind === 'low') { setVal('limit_pitch_down', -110); setVal('limit_pitch_up', 100); setVal('bottom_limit', -120); setVal('limit_zoom_max', 300); setVal('focal_length', 42); setView('low'); }
+  else if (kind === 'wide') { setVal('limit_pitch_down', -90); setVal('limit_pitch_up', 90); setVal('bottom_limit', -80); setVal('limit_zoom_max', 420); setVal('focal_length', 28); setView('full'); }
+  else if (kind === 'portrait') { setVal('limit_pitch_down', -60); setVal('limit_pitch_up', 60); setVal('bottom_limit', -20); setVal('limit_zoom_max', 200); setVal('focal_length', 85); setView('face'); }
+  else { setVal('limit_pitch_down', -45); setVal('limit_pitch_up', 45); setVal('bottom_limit', 30); setVal('limit_zoom_max', 200); setVal('focal_length', 50); setView('full'); }
+  toast('已套用镜头预设');
+}
+
+// ============================================================================
+// 2. Left Rail Navigation
+// ============================================================================
+const PANEL_TITLES = {
+  body: '身体参数 (Body)',
+  physics: '物理参数 (Physics)',
+  camera: '镜头参数 (Camera)',
+  costumes: '服装资产库 (108 套)',
+  cards: 'PNG 人物卡片库 (Cards)',
+  mods: '本地 Mod 与冲突管理 (~mods)'
+};
+
+document.querySelectorAll('.rail-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.rail-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
-    const t = btn.dataset.tab;
-    ['catalog', 'conflicts', 'studio', 'library'].forEach(id => {
-      document.getElementById('tab-' + id).classList.toggle('hidden', id !== t);
+    const p = btn.dataset.panel;
+    document.getElementById('drawerTitle').textContent = PANEL_TITLES[p];
+    Object.keys(PANEL_TITLES).forEach(id => {
+      document.getElementById('panel-' + id).classList.toggle('hidden', id !== p);
     });
-    if (t === 'library' && !assetDbData) loadAssetDb();
+    if (p === 'costumes' && !assetDb) loadAssets();
+    if (p === 'cards') loadCards();
+    if (p === 'mods' && !catalogData) loadCatalog();
   });
 });
 
-async function loadCatalog() {
-  const res = await fetch('/api/catalog');
-  catalogData = await res.json();
-  if (catalogData.error) { toast('错误: ' + catalogData.error); return; }
-
-  document.getElementById('modsDirLabel').textContent = '目录: ' + catalogData.mods_dir;
-  document.getElementById('statsBar').innerHTML = `
-    <span class="pill">总计 ${catalogData.total_mods} 个 Mod</span>
-    <span class="pill ok">已启用 ${catalogData.enabled_mods}</span>
-    <span class="pill ${catalogData.conflict_count > 0 ? 'danger' : 'ok'}">资产冲突 ${catalogData.conflict_count} 处</span>
-  `;
-
-  const tr = catalogData.tools_ready || {};
-  document.getElementById('toolsReadyBar').innerHTML = `
-    <span class="pill ${tr.ue4_cmd ? 'ok' : ''}">UE4.24: ${tr.ue4_cmd ? '就绪' : '未配置'}</span>
-    <span class="pill ${tr.uassetgui ? 'ok' : ''}">UAssetGUI: ${tr.uassetgui ? '就绪' : '待配置'}</span>
-    <span class="pill ${tr.repak ? 'ok' : ''}">repak: ${tr.repak ? '就绪' : '待配置'}</span>
-    <span class="pill ${tr.ue4ss ? 'ok' : ''}">RE-UE4SS: ${tr.ue4ss ? '就绪' : '待配置'}</span>
-  `;
-
-  renderCatBar();
-  renderModsTable();
-  renderConflicts();
+function toggleDrawerWide() {
+  const d = document.getElementById('drawer');
+  d.classList.toggle('wide');
+  document.getElementById('wideBtn').textContent = d.classList.contains('wide') ? '收窄' : '展开';
 }
 
-function renderCatBar() {
-  const counts = { ALL: catalogData.mods.length };
-  catalogData.mods.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
-  let html = `<button class="cat-btn ${selectedCategory === 'ALL' ? 'active' : ''}" onclick="setCategory('ALL')">全部 (${counts.ALL})</button>`;
-  Object.entries(catalogData.categories).forEach(([code, meta]) => {
-    const c = counts[code] || 0;
-    if (c > 0) {
-      html += `<button class="cat-btn ${selectedCategory === code ? 'active' : ''}" onclick="setCategory('${code}')">${meta.label} (${c})</button>`;
-    }
+// ============================================================================
+// 3. Interactive 3D Anime Stage Viewport (Zero-Dependency 60 FPS Canvas 3D)
+// ============================================================================
+const canvas = document.getElementById('stageCanvas');
+const ctx = canvas.getContext('2d');
+const cam = { yaw: 0.25, pitch: 0.08, dist: 3.1, targetY: 0.92, fovScale: 1.0 };
+const physSim = { offset: 0, vel: 0 };
+
+function triggerBounce() {
+  physSim.vel = 0.22 * STATE.physics.mass_scale * Math.min(2, STATE.physics.max_velocity_scale);
+}
+
+function setView(mode) {
+  if (mode === 'full') { cam.yaw = 0.22; cam.pitch = 0.06; cam.dist = 3.1; cam.targetY = 0.92; }
+  else if (mode === 'upper') { cam.yaw = 0.18; cam.pitch = 0.04; cam.dist = 1.75; cam.targetY = 1.24; }
+  else if (mode === 'face') { cam.yaw = 0.1; cam.pitch = 0.02; cam.dist = 1.05; cam.targetY = 1.52; }
+  else if (mode === 'low') { cam.yaw = 0.35; cam.pitch = -0.36; cam.dist = 2.2; cam.targetY = 0.85; }
+  else if (mode === 'back') { cam.yaw = Math.PI - 0.2; cam.pitch = 0.08; cam.dist = 3.0; cam.targetY = 0.92; }
+}
+
+let dragging = false, dragBtn = 0, lastX = 0, lastY = 0;
+canvas.addEventListener('mousedown', e => { dragging = true; dragBtn = e.button; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener('mouseup', () => { dragging = false; });
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  if (dragBtn === 2) {
+    cam.targetY = Math.max(0.2, Math.min(1.8, cam.targetY + dy * 0.004));
+  } else {
+    cam.yaw += dx * 0.008;
+    cam.pitch = Math.max(-0.65, Math.min(0.85, cam.pitch + dy * 0.006));
+  }
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.dist = Math.max(0.85, Math.min(5.2, cam.dist + e.deltaY * 0.002));
+}, { passive: false });
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth * devicePixelRatio;
+  canvas.height = window.innerHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function project(x, y, z) {
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const rx = x * cy - z * sy;
+  const rz0 = x * sy + z * cy;
+  const ry0 = y - cam.targetY;
+  const ry = ry0 * cp - rz0 * sp;
+  const rz = ry0 * sp + rz0 * cp + cam.dist;
+  const f = (Math.min(window.innerWidth, window.innerHeight) * 0.72) * cam.fovScale;
+  const cx = window.innerWidth * 0.62;
+  const cyScreen = window.innerHeight * 0.52;
+  if (rz <= 0.1) return null;
+  return { x: cx + (rx / rz) * f, y: cyScreen - (ry / rz) * f, z: rz, s: f / rz };
+}
+
+function drawSphere(x, y, z, r, color, highlight = true) {
+  const p = project(x, y, z);
+  if (!p) return;
+  const rr = Math.max(1, r * p.s);
+  const grad = ctx.createRadialGradient(p.x - rr * 0.3, p.y - rr * 0.35, rr * 0.1, p.x, p.y, rr);
+  grad.addColorStop(0, highlight ? '#ffffff' : color);
+  grad.addColorStop(0.25, color);
+  grad.addColorStop(1, '#1a1e2e');
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15,18,28,0.45)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+}
+
+function drawLimb(p1, p2, r, color) {
+  const a = project(...p1), b = project(...p2);
+  if (!a || !b) return;
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2, r * ((a.s + b.s) * 0.5));
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+
+let tAnim = 0;
+function renderLoop() {
+  tAnim += 0.016;
+  // Spring physics for bust bounce preview
+  const k = 18 / Math.max(0.4, STATE.physics.mass_scale);
+  const d = 3.2 * STATE.physics.damping_scale;
+  const acc = -k * physSim.offset - d * physSim.vel;
+  physSim.vel += acc * 0.016;
+  physSim.offset += physSim.vel * 0.016;
+
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+  // Studio floor grid
+  ctx.strokeStyle = 'rgba(120, 145, 210, 0.14)';
+  ctx.lineWidth = 1;
+  for (let i = -3; i <= 3; i += 0.5) {
+    const a = project(i, 0, -3), b = project(i, 0, 3);
+    if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+    const c = project(-3, 0, i), e = project(3, 0, i);
+    if (c && e) { ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(e.x, e.y); ctx.stroke(); }
+  }
+
+  // Stage pedestal ring
+  ctx.beginPath();
+  for (let a = 0; a <= Math.PI * 2 + 0.1; a += 0.2) {
+    const pt = project(Math.cos(a) * 0.65, 0.005, Math.sin(a) * 0.65);
+    if (pt) { if (a === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); }
+  }
+  ctx.strokeStyle = 'rgba(255, 111, 165, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const skin = STATE.preview.skin;
+  const outfit = STATE.preview.outfit;
+  const hair = STATE.preview.hair;
+  const glamor = STATE.body.glamor_scale;
+  const breath = Math.sin(tAnim * 2.0) * 0.008;
+
+  // Depth-sorted stylized anime idol body primitives
+  const parts = [
+    { fn: () => drawLimb([-0.11, 0.78, 0], [-0.12, 0.06, 0.01], 0.095, skin), z: project(-0.11, 0.4, 0)?.z || 5 },
+    { fn: () => drawLimb([0.11, 0.78, 0], [0.12, 0.06, 0.01], 0.095, skin), z: project(0.11, 0.4, 0)?.z || 5 },
+    // Skirt silhouette
+    { fn: () => drawSphere(0, 0.84, 0, 0.24, outfit, false), z: project(0, 0.84, 0)?.z || 5 },
+    // Waist & Torso
+    { fn: () => drawLimb([0, 0.96, 0], [0, 1.32, 0], 0.20, outfit), z: project(0, 1.14, 0)?.z || 5 },
+    // Arms
+    { fn: () => drawLimb([-0.19, 1.30, 0], [-0.30, 0.88, 0.03], 0.065, skin), z: project(-0.24, 1.1, 0)?.z || 5 },
+    { fn: () => drawLimb([0.19, 1.30, 0], [0.30, 0.88, 0.03], 0.065, skin), z: project(0.24, 1.1, 0)?.z || 5 },
+    // Bust (responds live to glamor_scale + spring physics bounce!)
+    { fn: () => drawSphere(-0.075, 1.21 + breath + physSim.offset * 0.18, 0.09 + glamor * 0.03, 0.072 * Math.sqrt(glamor), outfit, true), z: project(-0.075, 1.21, 0.12)?.z || 5 },
+    { fn: () => drawSphere(0.075, 1.21 + breath + physSim.offset * 0.18, 0.09 + glamor * 0.03, 0.072 * Math.sqrt(glamor), outfit, true), z: project(0.075, 1.21, 0.12)?.z || 5 },
+    // Neck & Head
+    { fn: () => drawLimb([0, 1.34, 0], [0, 1.44, 0], 0.055, skin), z: project(0, 1.39, 0)?.z || 5 },
+    { fn: () => drawSphere(0, 1.54 + breath, 0, 0.145, skin, false), z: project(0, 1.54, 0)?.z || 5 },
+    // Back Hair & Side Hair
+    { fn: () => drawSphere(0, 1.57 + breath, -0.04, 0.165, hair, true), z: project(0, 1.57, -0.05)?.z || 5 },
+    { fn: () => drawLimb([-0.13, 1.56, -0.03], [-0.16, 1.26, -0.06], 0.07, hair), z: project(-0.14, 1.4, -0.05)?.z || 5 },
+    { fn: () => drawLimb([0.13, 1.56, -0.03], [0.16, 1.26, -0.06], 0.07, hair), z: project(0.14, 1.4, -0.05)?.z || 5 },
+  ];
+  parts.sort((a, b) => b.z - a.z).forEach(p => p.fn());
+
+  // Anime Eyes (only when facing front)
+  const facingFront = Math.cos(cam.yaw) > -0.2;
+  if (facingFront) {
+    const eL = project(-0.052, 1.53 + breath, 0.13);
+    const eR = project(0.052, 1.53 + breath, 0.13);
+    [eL, eR].forEach(e => {
+      if (!e) return;
+      ctx.fillStyle = '#243056';
+      ctx.beginPath(); ctx.ellipse(e.x, e.y, 0.02 * e.s, 0.028 * e.s, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(e.x - 0.006 * e.s, e.y - 0.008 * e.s, 0.008 * e.s, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  requestAnimationFrame(renderLoop);
+}
+renderLoop();
+
+// ============================================================================
+// 4. PNG Card Capture, Save, Gallery & Drag-and-Drop Import
+// ============================================================================
+function renderCardCoverPngBase64() {
+  const c = document.createElement('canvas');
+  c.width = 420; c.height = 560;
+  const g = c.getContext('2d');
+  g.fillStyle = '#151928'; g.fillRect(0, 0, c.width, c.height);
+  // Crop center-right 3D figure from main stage canvas
+  const sx = canvas.width * 0.42, sy = canvas.height * 0.08;
+  const sw = canvas.width * 0.40, sh = canvas.height * 0.80;
+  g.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  // Koikatsu-style card frame & banner
+  g.strokeStyle = '#ff6fa5'; g.lineWidth = 6; g.strokeRect(3, 3, c.width - 6, c.height - 6);
+  g.fillStyle = 'rgba(15, 18, 28, 0.82)'; g.fillRect(0, c.height - 86, c.width, 86);
+  g.fillStyle = '#ff6fa5'; g.font = 'bold 13px sans-serif'; g.fillText('UE4-ANIME-PORT // STARLIT CARD', 18, c.height - 58);
+  g.fillStyle = '#ffffff'; g.font = 'bold 22px "Microsoft YaHei", sans-serif'; g.fillText(STATE.name, 18, c.height - 28);
+  g.fillStyle = '#98a4c2'; g.font = '12px sans-serif';
+  g.fillText(`glamor:${STATE.body.glamor_scale}x | pitch:${STATE.camera.limit_pitch_down}°`, 18, c.height - 10);
+  return c.toDataURL('image/png');
+}
+
+async function savePngCard() {
+  const png_base64 = renderCardCoverPngBase64();
+  const res = await fetch('/api/cards/save', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ card: STATE, png_base64 })
   });
-  document.getElementById('catBar').innerHTML = html;
+  const data = await res.json();
+  if (data.error) { toast('存卡失败: ' + data.error); return; }
+  toast(`✅ 已保存 PNG 卡片: ${data.filename}`);
+  loadCards();
 }
 
-function setCategory(cat) {
-  selectedCategory = cat;
-  renderCatBar();
-  renderModsTable();
-}
-
-function renderModsTable() {
-  const q = document.getElementById('searchInput').value.trim().toLowerCase();
-  const onlyConf = document.getElementById('onlyConflictCheck').checked;
-  const rows = catalogData.mods.filter(m => {
-    if (selectedCategory !== 'ALL' && m.category !== selectedCategory) return false;
-    if (onlyConf && m.conflicts.length === 0) return false;
-    if (q) {
-      const hay = (m.rel_path + ' ' + m.summary_zh + ' ' + m.asset_keys.join(' ')).toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  document.getElementById('modsTableBody').innerHTML = rows.map(m => `
-    <tr class="${m.enabled ? '' : 'disabled'}">
-      <td>
-        <button class="${m.enabled ? 'primary' : ''}" style="padding:4px 10px; font-size:12px;"
-          onclick="toggleMod('${encodeURIComponent(m.rel_path)}', ${!m.enabled})">
-          ${m.enabled ? '已启用' : '已禁用'}
-        </button>
-      </td>
-      <td><span class="badge">${m.category_label}</span></td>
-      <td>
-        <div style="font-weight:600; word-break:break-all;">${m.rel_path}</div>
-        <div style="font-size:11px; color:var(--muted); margin-top:2px;">资产数: ${m.asset_count}</div>
-      </td>
-      <td>${m.summary_zh}</td>
-      <td>${fmtSize(m.size_bytes)}</td>
-      <td>
-        ${m.conflicts.length > 0 ? `<span class="badge conflict">冲突 ${m.conflicts.length}</span>` : `<span class="badge ok">无冲突</span>`}
-        ${m.has_sig ? '' : `<span class="badge conflict" style="margin-left:4px;">缺.sig</span>`}
-      </td>
-    </tr>
-  `).join('');
-}
-
-function renderConflicts() {
-  const el = document.getElementById('conflictsList');
-  if (!catalogData.conflicts.length) {
-    el.innerHTML = '<div class="card"><span class="badge ok">太棒了！当前已启用的 Mod 之间没有任何资产覆盖冲突。</span></div>';
+async function loadCards() {
+  const res = await fetch('/api/cards');
+  const data = await res.json();
+  const grid = document.getElementById('cardsGrid');
+  if (!data.cards || !data.cards.length) {
+    grid.innerHTML = '<div class="item-row">还没有保存过卡片。点击底部「📸 存为 PNG 卡片」即可生成第一张星耀季节卡片！</div>';
     return;
   }
-  el.innerHTML = catalogData.conflicts.map(c => `
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-        <div>
-          <strong style="color:var(--danger);">${c.asset_desc_zh}</strong>
-          <span class="badge" style="margin-left:8px;">${c.mod_names.length} 个 Mod 同时修改</span>
-        </div>
-        <div style="font-size:12px; color:var(--ok);">当前生效（胜出）: <code>${c.winner}</code></div>
-      </div>
-      <div style="display:flex; flex-direction:column; gap:6px;">
-        ${c.mod_names.map(name => `
-          <div style="display:flex; justify-content:space-between; align-items:center; background:var(--panel-2); padding:8px 12px; border-radius:8px;">
-            <span><code>${name}</code> ${name === c.winner ? '<span class="badge ok" style="margin-left:6px;">当前胜出</span>' : ''}</span>
-            <button style="padding:4px 10px; font-size:12px;"
-              onclick='keepOnly(${JSON.stringify(name)}, ${JSON.stringify(c.mod_names)})'>
-              仅保留此项（禁用其他）
-            </button>
-          </div>
-        `).join('')}
+  grid.innerHTML = data.cards.map(c => `
+    <div class="kk-card" onclick='applyCardData(${JSON.stringify(c.card)})'>
+      <img src="/api/cards/image/${encodeURIComponent(c.filename)}?t=${Date.now()}" alt="${c.filename}" />
+      <div class="kk-card-meta">
+        <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${c.card.name || c.filename}</div>
+        <div style="font-size:11px; color:var(--muted);">点击读卡还原参数</div>
       </div>
     </div>
   `).join('');
 }
 
-async function toggleMod(encodedRel, enable) {
-  const rel_path = decodeURIComponent(encodedRel);
-  const res = await fetch('/api/mods/toggle', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ rel_path, enable })
-  });
-  const data = await res.json();
-  if (data.error) { toast('操作失败: ' + data.error); return; }
-  toast(`${enable ? '已启用' : '已禁用'}: ${rel_path}`);
-  loadCatalog();
+function applyCardData(card) {
+  if (card.name) STATE.name = card.name;
+  if (card.idol_id) STATE.idol_id = card.idol_id;
+  if (card.preview) Object.assign(STATE.preview, card.preview);
+  if (card.body) Object.assign(STATE.body, card.body);
+  if (card.physics) Object.assign(STATE.physics, card.physics);
+  if (card.camera) Object.assign(STATE.camera, card.camera);
+  syncUiFromState();
+  triggerBounce();
+  toast(`🃏 已读取卡片: ${STATE.name}`);
 }
 
-async function keepOnly(keepRel, allList) {
-  const res = await fetch('/api/mods/keep-only', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ keep_rel_path: keepRel, disable_rel_paths: allList })
+async function importPngFile(file) {
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const res = await fetch('/api/cards/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ png_base64: reader.result })
+    });
+    const data = await res.json();
+    if (data.error) { toast('读卡失败: ' + data.error); return; }
+    applyCardData(data.card);
+  };
+  reader.readAsDataURL(file);
+}
+
+document.getElementById('cardFileInput').addEventListener('change', e => {
+  if (e.target.files && e.target.files[0]) importPngFile(e.target.files[0]);
+});
+window.addEventListener('dragover', e => { e.preventDefault(); document.getElementById('dropOverlay').classList.remove('hidden'); });
+window.addEventListener('dragleave', e => { if (e.relatedTarget === null) document.getElementById('dropOverlay').classList.add('hidden'); });
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  document.getElementById('dropOverlay').classList.add('hidden');
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f && f.name.toLowerCase().endsWith('.png')) importPngFile(f);
+  else toast('请拖入 UE4-Anime-Port 生成的 .png 卡片');
+});
+
+// ============================================================================
+// 5. Real One-Click .pak + .sig Build & Deploy
+// ============================================================================
+async function buildAndDeployPak(deploy) {
+  const btn = document.getElementById('buildBtn');
+  btn.disabled = true; btn.textContent = '⏳ 正在编译 .uasset 并打包 .pak...';
+  try {
+    const res = await fetch('/api/build-pak', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...STATE, deploy })
+    });
+    const data = await res.json();
+    if (data.error) { toast('❌ 生成失败: ' + data.error); return; }
+    toast(`⚡ 成功生成并部署 ${data.built_assets.length} 项资产 (${(data.pak_size_bytes/1024).toFixed(1)} KB) 到 ~mods！`);
+    loadCatalog();
+  } finally {
+    btn.disabled = false; btn.textContent = '⚡ 一键生成并部署 Mod (.pak)';
+  }
+}
+
+// ============================================================================
+// 6. Catalog, Costumes & Mods Manager
+// ============================================================================
+async function loadCatalog() {
+  const res = await fetch('/api/catalog');
+  catalogData = await res.json();
+  document.getElementById('hudModStats').textContent = `已启用 ${catalogData.enabled_mods}/${catalogData.total_mods} Mod · 冲突 ${catalogData.conflict_count}`;
+  document.getElementById('hudModStats').className = 'hud-pill ' + (catalogData.conflict_count > 0 ? 'danger' : 'ok');
+  const tr = catalogData.tools_ready || {};
+  const ready = tr.uassetgui && tr.repak && tr.base_templates;
+  document.getElementById('hudBuildReady').textContent = ready ? '打包链路: 就绪' : '打包链路: 缺前置';
+  document.getElementById('hudBuildReady').className = 'hud-pill ' + (ready ? 'ok' : 'danger');
+  renderModsList();
+}
+
+function renderModsList() {
+  if (!catalogData) return;
+  const q = document.getElementById('modSearch').value.trim().toLowerCase();
+  const onlyC = document.getElementById('onlyConflicts').checked;
+  const items = catalogData.mods.filter(m => {
+    if (onlyC && m.conflicts.length === 0) return false;
+    if (q && !(m.rel_path + ' ' + m.summary_zh).toLowerCase().includes(q)) return false;
+    return true;
   });
-  const data = await res.json();
-  if (data.error) { toast('操作失败: ' + data.error); return; }
-  toast(`已仅保留 ${keepRel}，其余冲突项已安全禁用`);
+  document.getElementById('modsList').innerHTML = items.map(m => `
+    <div class="item-row" style="opacity:${m.enabled ? 1 : 0.55}">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+        <strong style="word-break:break-all;">${m.rel_path}</strong>
+        <button class="mini ${m.enabled ? 'primary' : ''}" onclick="toggleMod('${encodeURIComponent(m.rel_path)}', ${!m.enabled})">${m.enabled ? '已启用' : '已禁用'}</button>
+      </div>
+      <div style="color:var(--muted); margin-top:4px;">${m.summary_zh}</div>
+      <div style="margin-top:5px; display:flex; gap:6px; flex-wrap:wrap;">
+        <span class="badge">${m.category_label}</span>
+        ${m.conflicts.length ? `<span class="badge conflict">冲突 ${m.conflicts.length}</span>` : `<span class="badge ok">无冲突</span>`}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function toggleMod(enc, enable) {
+  await fetch('/api/mods/toggle', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ rel_path: decodeURIComponent(enc), enable }) });
+  toast(`${enable ? '已启用' : '已禁用'}: ${decodeURIComponent(enc)}`);
   loadCatalog();
 }
 
 async function previewOrganize() {
   const res = await fetch('/api/organize/preview');
   const data = await res.json();
-  const box = document.getElementById('organizePreviewBox');
+  const box = document.getElementById('orgPreview');
   box.classList.remove('hidden');
-  if (data.move_count === 0) {
-    box.innerHTML = '<strong>根目录已经很整洁</strong>，没有需要按分类归档的散落 Mod。<button style="margin-left:12px;" onclick="this.parentElement.classList.add(\'hidden\')">关闭</button>';
-    return;
-  }
-  box.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <strong>整理预览：将把 ${data.move_count} 个根目录散落 Mod（连同 .sig/.json）归入分类子文件夹</strong>
-      <div style="display:flex; gap:8px;">
-        <button class="primary" onclick="applyOrganize()">确认执行整理</button>
-        <button onclick="document.getElementById('organizePreviewBox').classList.add('hidden')">取消</button>
-      </div>
-    </div>
-    <pre style="max-height:220px;">${data.moves.map(m => m.src + '  -->  ' + m.dst).join('\n')}</pre>
-  `;
+  if (!data.move_count) { box.innerHTML = '根目录已整洁。<button class="mini" onclick="this.parentElement.classList.add(\'hidden\')">关闭</button>'; return; }
+  box.innerHTML = `将归档 ${data.move_count} 个散落 Mod 到分类目录 <button class="mini primary" onclick="applyOrganize()">确认执行</button> <button class="mini" onclick="this.parentElement.classList.add('hidden')">取消</button>`;
 }
-
 async function applyOrganize() {
-  const res = await fetch('/api/organize/apply', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
-  const data = await res.json();
-  document.getElementById('organizePreviewBox').classList.add('hidden');
-  toast(`整理完成！已归档 ${data.move_count} 个 Mod 到分类目录`);
+  const res = await fetch('/api/organize/apply', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+  const d = await res.json();
+  document.getElementById('orgPreview').classList.add('hidden');
+  toast(`已按分类归档 ${d.move_count} 个 Mod`);
   loadCatalog();
 }
 
-function buildPresetSpec() {
-  const minPitch = Number(document.getElementById('s_minPitch').value);
-  const maxPitch = Number(document.getElementById('s_maxPitch').value);
-  const minHeight = Number(document.getElementById('s_minHeight').value);
-  const maxDist = Number(document.getElementById('s_maxDist').value);
-  const stiff = Number(document.getElementById('s_stiff').value);
-  const damp = Number(document.getElementById('s_damp').value);
-  const height = Number(document.getElementById('s_height').value);
-
-  document.getElementById('v_minPitch').textContent = minPitch + '°';
-  document.getElementById('v_maxPitch').textContent = maxPitch + '°';
-  document.getElementById('v_minHeight').textContent = minHeight;
-  document.getElementById('v_maxDist').textContent = maxDist;
-  document.getElementById('v_stiff').textContent = stiff.toFixed(2) + 'x';
-  document.getElementById('v_damp').textContent = damp.toFixed(2) + 'x';
-  document.getElementById('v_height').textContent = height.toFixed(2) + 'x';
-
-  const spec = {
-    name: document.getElementById('presetName').value,
-    output_pak_name: 'zz_UE4AnimePort_CustomParams.pak',
-    ue_version: 'VER_UE4_24',
-    targets: [
-      {
-        asset: 'StarlitSeason/Content/Config/S4U/S4UPhotoModeConfig.uasset',
-        ops: [
-          { op: 'set_property', name: 'LimitPitchDown', value: minPitch },
-          { op: 'set_property', name: 'LimitPitchUp', value: maxPitch },
-          { op: 'set_property', name: 'CameraLocationLimitBottom', value: minHeight },
-          { op: 'set_property', name: 'CameraTargetLimitBottom', value: minHeight },
-          { op: 'set_property', name: 'LimitZoomMax', value: maxDist }
-        ]
-      },
-      {
-        asset: 'StarlitSeason/Content/MD/Physics/MD_PhysicsCharaBustParam.uasset',
-        ops: [
-          { op: 'scale_property', name: 'SpringStiffness', factor: stiff, optional: true },
-          { op: 'scale_property', name: 'DampingRatio', factor: damp, optional: true }
-        ]
-      },
-      {
-        asset: 'StarlitSeason/Content/MD/Animation/MD_BodyType.uasset',
-        ops: [
-          { op: 'scale_property', name: 'HeightScale', factor: height, optional: true }
-        ]
-      }
-    ]
-  };
-  document.getElementById('presetJsonPreview').textContent = JSON.stringify(spec, null, 2);
-  return spec;
-}
-
-async function savePresetSpec() {
-  const spec = buildPresetSpec();
-  const res = await fetch('/api/presets/save', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(spec)
-  });
-  const data = await res.json();
-  if (data.error) { toast('保存失败: ' + data.error); return; }
-  toast('已保存参数方案: ' + data.saved_path);
-}
-
-function applyQuickPreset(kind) {
-  if (kind === 'low_angle') {
-    document.getElementById('s_minPitch').value = -100;
-    document.getElementById('s_maxPitch').value = 100;
-    document.getElementById('s_minHeight').value = -100;
-    document.getElementById('s_maxDist').value = 300;
-    toast('已套用：低角度自由视角预设');
-  } else if (kind === 'soft_physics') {
-    document.getElementById('s_stiff').value = 0.65;
-    document.getElementById('s_damp').value = 0.60;
-    toast('已套用：柔和增强物理预设');
-  } else if (kind === 'petite') {
-    document.getElementById('s_height').value = 0.90;
-    toast('已套用：娇小体型预设');
-  } else {
-    document.getElementById('s_minPitch').value = -45;
-    document.getElementById('s_maxPitch').value = 45;
-    document.getElementById('s_minHeight').value = 40;
-    document.getElementById('s_maxDist').value = 200;
-    document.getElementById('s_stiff').value = 1.00;
-    document.getElementById('s_damp').value = 1.00;
-    document.getElementById('s_height').value = 1.00;
-    toast('已恢复原版默认参数');
-  }
-  buildPresetSpec();
-}
-
-async function loadAssetDb() {
+async function loadAssets() {
   const res = await fetch('/api/assets');
-  assetDbData = await res.json();
-  document.getElementById('libBtnCostumes').textContent = `服装库 (${assetDbData.counts.costumes})`;
-  document.getElementById('libBtnIdols').textContent = `偶像库 (${assetDbData.counts.idols})`;
-  document.getElementById('libBtnSongs').textContent = `歌曲库 (${assetDbData.counts.songs})`;
-  renderAssetLib();
+  assetDb = await res.json();
+  const sel = document.getElementById('idolSelect');
+  sel.innerHTML = assetDb.idols.map(i => `<option value="${i.id}">${i.name_jp} (${i.id})</option>`).join('');
+  sel.value = STATE.idol_id;
+  renderCostumes();
 }
 
-function setLibView(v) {
-  libView = v;
-  ['costumes', 'idols', 'songs'].forEach(k => {
-    const id = 'libBtn' + k.charAt(0).toUpperCase() + k.slice(1);
-    document.getElementById(id).classList.toggle('active', k === v);
-  });
-  renderAssetLib();
-}
-
-function renderAssetLib() {
-  if (!assetDbData) return;
-  const q = document.getElementById('assetSearchInput').value.trim().toLowerCase();
-  const thead = document.getElementById('libTableHead');
-  const tbody = document.getElementById('libTableBody');
-
-  if (libView === 'costumes') {
-    thead.innerHTML = '<tr><th style="width:160px;">服装 ID</th><th>日文 / 英文名</th><th>UE4 资产目录</th><th>已安装冲突/关联 Mod</th><th style="width:150px;">操作</th></tr>';
-    const items = assetDbData.costumes.filter(c => !q || (c.id + ' ' + c.name_jp + ' ' + c.name_en + ' ' + c.ue4_folder).toLowerCase().includes(q));
-    tbody.innerHTML = items.map(c => `
-      <tr>
-        <td><code>${c.id}</code><br><span class="badge">${c.kind === 'private' ? '私服' : '演出服'}</span></td>
-        <td><strong>${c.name_jp}</strong><div style="font-size:12px; color:var(--muted);">${c.name_en}</div>${c.beginner_warning ? `<div style="font-size:11px; color:var(--warn); margin-top:4px;">⚠ ${c.beginner_warning}</div>` : ''}</td>
-        <td><code style="font-size:11px;">${c.ue4_content_path}</code></td>
-        <td>${c.matched_mods.length ? c.matched_mods.slice(0,3).map(m => `<span class="badge conflict" style="margin:2px;">${m}</span>`).join('') + (c.matched_mods.length > 3 ? `<span class="badge">+${c.matched_mods.length - 3}</span>` : '') : '<span class="badge ok">空闲槽位</span>'}</td>
-        <td><button class="primary" style="padding:5px 10px; font-size:12px;" onclick="createCostumeScaffold('${c.id}')">新建此槽位脚手架</button></td>
-      </tr>
-    `).join('');
-  } else if (libView === 'idols') {
-    thead.innerHTML = '<tr><th style="width:110px;">偶像 ID</th><th>姓名（日 / 英）</th><th style="width:150px;">所属企划</th><th>UE4 发型与服装表路径</th><th>关联 Mod</th></tr>';
-    const items = assetDbData.idols.filter(i => !q || (i.id + ' ' + i.name_jp + ' ' + i.name_en + ' ' + i.group).toLowerCase().includes(q));
-    tbody.innerHTML = items.map(i => `
-      <tr>
-        <td><code>${i.id}</code></td>
-        <td><strong>${i.name_jp}</strong><div style="font-size:12px; color:var(--muted);">${i.name_en}</div></td>
-        <td><span class="badge">${i.group}</span></td>
-        <td><code style="font-size:11px;">${i.ue4_hair_path}</code><br><code style="font-size:11px; color:var(--muted);">${i.ue4_costume_table}</code></td>
-        <td>${i.matched_mods.length ? i.matched_mods.slice(0,3).map(m => `<span class="badge" style="margin:2px;">${m}</span>`).join('') : '<span class="badge">无</span>'}</td>
-      </tr>
-    `).join('');
-  } else {
-    thead.innerHTML = '<tr><th style="width:110px;">歌曲 ID</th><th>曲名（日文）</th><th>曲名（罗马音/英文）</th><th>备注</th></tr>';
-    const items = assetDbData.songs.filter(s => !q || (s.id + ' ' + s.title_jp + ' ' + s.title_en).toLowerCase().includes(q));
-    tbody.innerHTML = items.map(s => `
-      <tr><td><code>${s.id}</code></td><td><strong>${s.title_jp}</strong></td><td>${s.title_en}</td><td>${s.note}</td></tr>
-    `).join('');
-  }
-}
-
-async function createCostumeScaffold(costumeId) {
-  const modName = prompt(`为槽位 ${costumeId} 输入新服装 Mod 名称（英文/数字/下划线）:`, `Custom_${costumeId}`);
-  if (!modName) return;
-  const res = await fetch('/api/scaffold/costume', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ costume_id: costumeId, mod_name: modName })
-  });
-  const data = await res.json();
-  if (data.error) { toast('创建失败: ' + data.error); return; }
-  const box = document.getElementById('scaffoldResultBox');
-  box.classList.remove('hidden');
-  box.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center;">
-      <strong style="color:var(--ok);">已创建新服装 Mod 脚手架：${data.mod_name} (${data.costume_id})</strong>
-      <button onclick="this.parentElement.parentElement.classList.add('hidden')">关闭</button>
+function renderCostumes() {
+  if (!assetDb) return;
+  const q = document.getElementById('cosSearch').value.trim().toLowerCase();
+  const list = assetDb.costumes.filter(c => !q || (c.id + ' ' + c.name_jp + ' ' + c.name_en).toLowerCase().includes(q));
+  document.getElementById('costumesList').innerHTML = list.slice(0, 60).map(c => `
+    <div class="item-row">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div><strong>${c.name_jp}</strong> <code style="color:var(--cyan);">${c.id}</code></div>
+        <button class="mini primary" onclick="createScaffold('${c.id}')">建新服装脚手架</button>
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin-top:3px;">${c.ue4_content_path}</div>
+      <div style="margin-top:4px;">${c.matched_mods.length ? `<span class="badge conflict">已有 ${c.matched_mods.length} 个 Mod 占用</span>` : `<span class="badge ok">空闲槽位</span>`}</div>
     </div>
-    <div style="font-size:12px; margin-top:8px;">目录：<code>${data.staging_root}</code></div>
-    <pre style="margin-top:8px;">${data.rules.join('\n')}</pre>
-  `;
-  toast(`已创建脚手架: ${data.mod_name}`);
+  `).join('');
 }
 
-document.getElementById('assetSearchInput').addEventListener('input', renderAssetLib);
-
-function resetSliders() {
-  document.getElementById('s_minPitch').value = -75;
-  document.getElementById('s_maxPitch').value = 75;
-  document.getElementById('s_minHeight').value = 10;
-  document.getElementById('s_maxDist').value = 1.5;
-  document.getElementById('s_stiff').value = 0.85;
-  document.getElementById('s_damp').value = 0.80;
-  document.getElementById('s_height').value = 1.00;
-  buildPresetSpec();
+async function createScaffold(cosId) {
+  const name = prompt(`为 ${cosId} 输入新服装 Mod 名称:`, `Custom_${cosId}`);
+  if (!name) return;
+  const res = await fetch('/api/scaffold/costume', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ costume_id: cosId, mod_name: name }) });
+  const d = await res.json();
+  if (d.error) toast('失败: ' + d.error); else toast('✅ 脚手架已生成: ' + d.staging_root);
 }
 
-['s_minPitch','s_maxPitch','s_minHeight','s_maxDist','s_stiff','s_damp','s_height','presetName'].forEach(id => {
-  document.getElementById(id).addEventListener('input', buildPresetSpec);
-});
-document.getElementById('searchInput').addEventListener('input', renderModsTable);
-document.getElementById('onlyConflictCheck').addEventListener('change', renderModsTable);
+document.getElementById('modSearch').addEventListener('input', renderModsList);
+document.getElementById('onlyConflicts').addEventListener('change', renderModsList);
+document.getElementById('cosSearch').addEventListener('input', renderCostumes);
 
-buildPresetSpec();
+syncUiFromState();
 loadCatalog();
+loadAssets();
 </script>
 </body>
 </html>
