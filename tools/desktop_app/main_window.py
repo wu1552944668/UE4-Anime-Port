@@ -1173,7 +1173,7 @@ class StarlitMakerWindow(QMainWindow):
         kl.setContentsMargins(8, 8, 8, 8)
         kl.setSpacing(6)
 
-        self._active_kk_hair_cat = "front"
+        self._active_kk_hair_cat = "starlit"
         self._active_kk_hair_parts: dict[str, dict[str, Any]] = {}
         self.kk_hair_cat_btns: dict[str, QPushButton] = {}
         kk_cat_row = QGridLayout()
