@@ -45,6 +45,7 @@ from tools.ue4_mod_cli.card_codec import (
     extract_card_from_png,
     list_saved_cards,
 )
+from tools.ue4_mod_cli.graphics_tuner import GRAPHICS_PRESETS, apply_real_game_graphics_preset
 from tools.ue4_mod_cli.mod_catalog import (
     delete_mod,
     import_mod_pak,
@@ -855,8 +856,54 @@ class StarlitMakerWindow(QMainWindow):
             cb.toggled.connect(lambda v, k=key: self.state["system_ui"].__setitem__(k, v))
             bl.addWidget(cb)
             lay.addWidget(box)
+
+        # Real-game Graphics & HiDPI 1-click tuner
+        t_gfx = QLabel("🖥️ 实机画质超分与 200% 高 DPI 修复 (Engine.ini / GameUserSettings.ini)")
+        t_gfx.setObjectName("secTitle")
+        t_gfx.setWordWrap(True)
+        lay.addWidget(t_gfx)
+
+        gfx_box = QFrame()
+        gfx_box.setObjectName("cardBox")
+        gl = QVBoxLayout(gfx_box)
+        gl.setContentsMargins(10, 10, 10, 10)
+        gl.setSpacing(8)
+        desc = QLabel("修复高分屏缩放导致游戏锁死 1280×800 发糊的问题，强制解锁原生 2560×1600、独显高性能及 4K 超采样：")
+        desc.setWordWrap(True)
+        desc.setStyleSheet("color:#9ba7c6; font-size:12px;")
+        gl.addWidget(desc)
+
+        for pkey, pmeta in GRAPHICS_PRESETS.items():
+            btn = QPushButton(f"⚡ 应用：{pmeta['label']}")
+            if pkey == "rtx_4k_ultra":
+                btn.setObjectName("cyanBtn")
+            btn.clicked.connect(lambda _=False, k=pkey: self._apply_real_game_graphics(k))
+            gl.addWidget(btn)
+        lay.addWidget(gfx_box)
+
         lay.addStretch()
         return w
+
+    def _apply_real_game_graphics(self, preset_key: str) -> None:
+        try:
+            groot = Path(self.cfg.get("game", {}).get("game_root", ""))
+            res = apply_real_game_graphics_preset(
+                preset_key=preset_key,
+                width=2560,
+                height=1600,
+                extra_game_root=groot if groot.exists() else None,
+            )
+            QMessageBox.information(
+                self,
+                "实机画质配置已更新",
+                f"已应用预设: {res['preset_label']}\n"
+                f"目标分辨率: {res['resolution']} (已写入高 DPI 与独显标记)\n"
+                f"已配置程序数: {len(res['executables_patched'])}\n"
+                f"Engine.ini: {res['engine_ini']}\n\n"
+                "重启游戏即可立即生效！",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "应用失败", str(exc))
 
     def _build_cards_page(self) -> QWidget:
         w = QWidget()

@@ -361,6 +361,24 @@ class TestGltfTextureResolver(unittest.TestCase):
             self.assertFalse((mods_dir / "04_Costumes" / "MyFavoriteDress.pak").exists())
             self.assertTrue((trash_dir / "MyFavoriteDress.pak").exists())
 
+    def test_graphics_tuner_ini_roundtrip(self) -> None:
+        from tools.ue4_mod_cli.graphics_tuner import update_engine_ini_preset, update_game_user_settings_ini
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_dir = Path(td)
+            gus = update_game_user_settings_ini(cfg_dir, width=2560, height=1600, fullscreen_mode=1)
+            gus_txt = gus.read_text(encoding="utf-8")
+            self.assertIn("ResolutionSizeX=2560", gus_txt)
+            self.assertIn("ResolutionSizeY=1600", gus_txt)
+
+            eng = update_engine_ini_preset(cfg_dir, "rtx_4k_ultra")
+            eng_txt = eng.read_text(encoding="utf-8")
+            self.assertIn("r.ScreenPercentage=150", eng_txt)
+            self.assertIn("r.Shadow.MaxResolution=4096", eng_txt)
+
+            eng_reset = update_engine_ini_preset(cfg_dir, "vanilla_default")
+            self.assertNotIn("r.ScreenPercentage=150", eng_reset.read_text(encoding="utf-8"))
+
 
 class TestHeadlessCookerAndVisualGate(unittest.TestCase):
     def test_host_uproject_and_harvest_stripping(self) -> None:
