@@ -627,6 +627,11 @@ class StarlitMakerWindow(QMainWindow):
         btn_save_card.clicked.connect(self._save_png_card)
         f_lay.addWidget(btn_save_card)
 
+        btn_launch_game = QPushButton("🚀 实机")
+        btn_launch_game.setToolTip("一键启动本地全存档版《偶像大师 星耀季节》实机测试当前 Mod")
+        btn_launch_game.clicked.connect(self._launch_local_game)
+        f_lay.addWidget(btn_launch_game)
+
         self.btn_build = QPushButton("⚡ 生成并部署 .pak")
         self.btn_build.setObjectName("primaryBtn")
         self.btn_build.setToolTip("按已勾选分类独立编译 zz_01..zz_06 Mod 包并部署到 ~mods")
@@ -3261,6 +3266,17 @@ class StarlitMakerWindow(QMainWindow):
         self.sliders["mass_scale"].set_value(m)
         self.sliders["damping_scale"].set_value(d)
         self.sliders["max_velocity_scale"].set_value(v)
+
+    def _launch_local_game(self) -> None:
+        groot = Path(self.cfg.get("game", {}).get("game_root", ""))
+        exe = groot / "StarlitSeason.exe"
+        if not exe.exists():
+            exe = groot / "StarlitSeason" / "Binaries" / "Win64" / "StarlitSeason-Win64-Shipping.exe"
+        if not exe.exists():
+            QMessageBox.warning(self, "未找到游戏程序", f"未找到:\n{exe}")
+            return
+        subprocess.Popen([str(exe)], cwd=str(exe.parent))
+        self.status_lbl.setText("已启动本地版星耀季节实机测试！")
 
     def _toggle_outline(self, checked: bool) -> None:
         self.viewport.show_outline = checked

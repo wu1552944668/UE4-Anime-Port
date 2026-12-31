@@ -222,7 +222,12 @@ def _build_ruby_ombre_textures(out_dir: Path) -> tuple[Path, Path]:
     return tex_path, lut_path
 
 
-def craft_ruby_hair(base_gltf: Path, out_dir: Path, ponytail_gltf: Path | None = None) -> dict[str, Any]:
+def craft_ruby_hair(
+    base_gltf: Path,
+    out_dir: Path,
+    ponytail_gltf: Path | None = None,
+    material_name: str = "MI_chr_chr0101_hair",
+) -> dict[str, Any]:
     import bpy  # type: ignore
     from mathutils import Euler, Vector  # type: ignore
 
@@ -240,7 +245,7 @@ def craft_ruby_hair(base_gltf: Path, out_dir: Path, ponytail_gltf: Path | None =
     base_obj = base_meshes[0]
     arm_obj = armatures[0] if armatures else None
 
-    ruby_mat = bpy.data.materials.new(name="MI_chr_ruby_hair")
+    ruby_mat = bpy.data.materials.new(name=material_name)
     ruby_mat.use_nodes = True
     bsdf = ruby_mat.node_tree.nodes.get("Principled BSDF")
     tex_node = ruby_mat.node_tree.nodes.new("ShaderNodeTexImage")
@@ -430,5 +435,6 @@ if __name__ == "__main__":
     base_g = Path(args["base-gltf"])
     out_d = Path(args["out-dir"])
     pony_g = Path(args["ponytail-gltf"]) if args.get("ponytail-gltf") else None
-    res = craft_ruby_hair(base_g, out_d, ponytail_gltf=pony_g)
+    mat_n = args.get("mat-name", "MI_chr_chr0101_hair")
+    res = craft_ruby_hair(base_g, out_d, ponytail_gltf=pony_g, material_name=mat_n)
     print("[RUBY-HAIR]", json.dumps(res, ensure_ascii=False))
