@@ -850,16 +850,24 @@ class StarlitMakerWindow(QMainWindow):
         ol.setSpacing(6)
 
         search_row = QHBoxLayout()
+        search_row.setSpacing(4)
         self.cos_search = QLineEdit()
-        self.cos_search.setPlaceholderText("搜索官方 108 套服装 (cos001, 私服, ゆかた)...")
+        self.cos_search.setPlaceholderText("搜索官方服装 (cos001, 私服, 泳装)...")
         self.cos_search.textChanged.connect(self._populate_official_costumes)
-        btn_scaf = QPushButton("🛠️ 建脚手架")
-        btn_scaf.setToolTip("为当前选中的官方服装槽位生成新 Mod 移植目录脚手架")
-        btn_scaf.clicked.connect(self._on_create_scaffold_btn)
+        self.cos_filter = QComboBox()
+        self.cos_filter.addItems(["全部(去重)", "舞台服", "偶像私服", "含同模变体"])
+        self.cos_filter.setToolTip("默认隐藏双叶杏11件同模字样T恤等重复变体；选“含同模变体”可查看全部原始槽位")
+        self.cos_filter.currentIndexChanged.connect(self._populate_official_costumes)
         btn_off_thumb = QPushButton("🖼️ 补图")
         btn_off_thumb.setToolTip("为缺少官方图标的私服/原版服装自动渲染真实 3D 缩略图")
+        btn_off_thumb.setStyleSheet("padding: 4px 7px; font-size: 12px;")
         btn_off_thumb.clicked.connect(self._on_prewarm_official_icons_btn)
+        btn_scaf = QPushButton("🛠️ 脚手架")
+        btn_scaf.setToolTip("为当前选中的官方服装槽位生成新 Mod 移植目录脚手架")
+        btn_scaf.setStyleSheet("padding: 4px 7px; font-size: 12px;")
+        btn_scaf.clicked.connect(self._on_create_scaffold_btn)
         search_row.addWidget(self.cos_search, 1)
+        search_row.addWidget(self.cos_filter, 0)
         search_row.addWidget(btn_off_thumb, 0)
         search_row.addWidget(btn_scaf, 0)
         ol.addLayout(search_row)
@@ -879,7 +887,7 @@ class StarlitMakerWindow(QMainWindow):
         self.official_cos_list.itemClicked.connect(self._on_official_costume_clicked)
         ol.addWidget(self.official_cos_list, 1)
 
-        self.costume_tabs.addTab(off_tab, "👗 官方 108 套原版")
+        self.costume_tabs.addTab(off_tab, "👗 官方原版服装")
         lay.addWidget(self.costume_tabs, 1)
         return w
 
@@ -1713,19 +1721,32 @@ class StarlitMakerWindow(QMainWindow):
                 icon_map[p.stem.lower()] = p
 
         # Show stage costumes (cos*) first, followed by personal casual outfits (priv_*)
+        flt_mode = self.cos_filter.currentIndex() if hasattr(self, "cos_filter") else 0
         ordered = sorted(
             self.asset_db.get("costumes", []),
             key=lambda c: (1 if str(c["id"]).lower().startswith("priv_") else 0, str(c["id"]).lower()),
         )
 
+        seen_ids: set[str] = set()
         for c in ordered:
-            hay = f"{c['id']} {c['name_jp']} {c['name_en']} {c['ue4_folder']}".lower()
+            cid = str(c["id"])
+            clow = cid.lower()
+            if clow in seen_ids:
+                continue
+            seen_ids.add(clow)
+            is_priv = clow.startswith("priv_")
+            is_redundant_variant = is_priv and "_b" in clow
+            if flt_mode == 0 and is_redundant_variant and not q:
+                continue
+            if flt_mode == 1 and is_priv:
+                continue
+            if flt_mode == 2 and (not is_priv or is_redundant_variant):
+                continue
+            hay = f"{cid} {c['name_jp']} {c['name_en']} {c['ue4_folder']}".lower()
             if q and q not in hay:
                 continue
-            cid = c["id"]
-            clow = cid.lower()
             short_jp = c["name_jp"] if len(c["name_jp"]) <= 8 else (c["name_jp"][:7] + "…")
-            short_id = cid if not clow.startswith("priv_") else clow.replace("priv_001_", "").replace("_a_01", "")
+            short_id = cid if not is_priv else clow.replace("priv_001_", "").replace("_a_01", "")
             it = QListWidgetItem(f"{short_jp}\n{short_id}")
             it.setToolTip(f"{cid} | {c['name_jp']} ({c['name_en']})\n槽位路径: {c['ue4_content_path']}")
             it.setData(Qt.ItemDataRole.UserRole, cid)
@@ -1752,6 +1773,8 @@ class StarlitMakerWindow(QMainWindow):
         for c in self.asset_db.get("costumes", []):
             cid = str(c["id"])
             clow = cid.lower()
+            if clow.startswith("priv_") and "_b" in clow:
+                continue
             if clow in existing or f"wdt_{clow}" in existing or f"wdt_{clow[:6]}a" in existing or f"wdt_{clow[:6]}" in existing:
                 continue
             out_p = icon_root / f"{clow}.png"
