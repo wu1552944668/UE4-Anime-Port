@@ -59,6 +59,10 @@ from tools.ue4_mod_cli.costume_workspace import (
     set_workspace_entry_enabled,
 )
 from tools.ue4_mod_cli.graphics_tuner import GRAPHICS_PRESETS, apply_real_game_graphics_preset
+from tools.ue4_mod_cli.koikatsu_asset_bridge import (
+    KOIKATSU_HAIR_CATEGORIES,
+    load_koikatsu_hair_index,
+)
 from tools.ue4_mod_cli.part_library import (
     FACE_MAKEUP_PRESETS,
     PART_CATEGORIES,
@@ -465,6 +469,10 @@ class StarlitMakerWindow(QMainWindow):
     @property
     def part_library_dir(self) -> Path:
         return self.repo_root / "local_assets" / "part_library"
+
+    @property
+    def koikatsu_hair_dir(self) -> Path:
+        return self.repo_root / "local_assets" / "koikatsu_hair_lib"
 
     def _is_unified_workspace_active(self) -> bool:
         return (self.costume_workspace_dir / "manifest.json").exists()
@@ -1152,6 +1160,63 @@ class StarlitMakerWindow(QMainWindow):
         hl.addWidget(btn_exp_custom)
         lay.addWidget(hr_box)
 
+        # 2. Koikatsu Sunshine Modular 4-Layer Hair Wall (Front / Back / Side / Ahoge)
+        t_kk = QLabel("🎀 恋活模块化发型拼装墙（前发 + 后发 + 侧发 + 呆毛自由组合）")
+        t_kk.setObjectName("secTitle")
+        lay.addWidget(t_kk)
+
+        kk_box = QFrame()
+        kk_box.setObjectName("cardBox")
+        kl = QVBoxLayout(kk_box)
+        kl.setContentsMargins(8, 8, 8, 8)
+        kl.setSpacing(6)
+
+        self._active_kk_hair_cat = "front"
+        self._active_kk_hair_parts: dict[str, dict[str, Any]] = {}
+        self.kk_hair_cat_btns: dict[str, QPushButton] = {}
+        kk_cat_row = QHBoxLayout()
+        kk_cat_row.setSpacing(4)
+        for ck, clbl in KOIKATSU_HAIR_CATEGORIES:
+            b = QPushButton(clbl)
+            b.setCheckable(True)
+            b.setChecked(ck == self._active_kk_hair_cat)
+            b.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+            b.clicked.connect(lambda _=False, k=ck: self._select_kk_hair_cat(k))
+            self.kk_hair_cat_btns[ck] = b
+            kk_cat_row.addWidget(b)
+        btn_kk_rst = QPushButton("↺原版发")
+        btn_kk_rst.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+        btn_kk_rst.clicked.connect(self._reset_kk_hair)
+        kk_cat_row.addWidget(btn_kk_rst)
+        kl.addLayout(kk_cat_row)
+
+        self.kk_hair_status_lbl = QLabel("当前恋活发型组合: （点击下方前发/后发/侧发/呆毛自由拼装）")
+        self.kk_hair_status_lbl.setWordWrap(True)
+        self.kk_hair_status_lbl.setStyleSheet("color:#56ccf2; font-size:11px;")
+        kl.addWidget(self.kk_hair_status_lbl)
+
+        self.kk_hair_grid = QListWidget()
+        self.kk_hair_grid.setObjectName("cardGrid")
+        self.kk_hair_grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.kk_hair_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.kk_hair_grid.setMovement(QListWidget.Movement.Static)
+        self.kk_hair_grid.setWrapping(True)
+        self.kk_hair_grid.setWordWrap(True)
+        self.kk_hair_grid.setSpacing(2)
+        self.kk_hair_grid.setIconSize(QSize(84, 84))
+        self.kk_hair_grid.setGridSize(QSize(102, 122))
+        self.kk_hair_grid.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.kk_hair_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.kk_hair_grid.setMinimumHeight(230)
+        self.kk_hair_grid.itemClicked.connect(self._on_kk_hair_card_clicked)
+        kl.addWidget(self.kk_hair_grid, 1)
+
+        self.kk_hair_y_slider = SliderRow("发型高低微调 (Y)", -0.08, 0.08, 0.005, 0.0, self._on_hair_offset_y)
+        self.kk_hair_z_slider = SliderRow("发型前后微调 (Z)", -0.08, 0.08, 0.005, 0.0, self._on_hair_offset_z)
+        kl.addWidget(self.kk_hair_y_slider)
+        kl.addWidget(self.kk_hair_z_slider)
+        lay.addWidget(kk_box)
+
         t2 = QLabel("🎤 切换当前偶像（35 位原版偶像）")
         t2.setObjectName("secTitle")
         lay.addWidget(t2)
@@ -1355,6 +1420,7 @@ class StarlitMakerWindow(QMainWindow):
         self._populate_tryon_lists()
         self._populate_official_costumes()
         self._populate_part_library_combos()
+        self._populate_kk_hair_grid()
         self._populate_idols_list()
         self._populate_mods_list()
         self._reload_cards_list()
@@ -1617,6 +1683,110 @@ class StarlitMakerWindow(QMainWindow):
             return
         setattr(self.viewport, attr_name, (chosen.redF(), chosen.greenF(), chosen.blueF()))
         self.viewport.update()
+
+    def _on_hair_offset_y(self, val: float) -> None:
+        self.viewport.hair_offset_y = float(val)
+        self._update_viewport_scene()
+
+    def _on_hair_offset_z(self, val: float) -> None:
+        self.viewport.hair_offset_z = float(val)
+        self._update_viewport_scene()
+
+    def _select_kk_hair_cat(self, cat_key: str) -> None:
+        self._active_kk_hair_cat = cat_key
+        for k, b in self.kk_hair_cat_btns.items():
+            b.setChecked(k == cat_key)
+        self._populate_kk_hair_grid()
+
+    def _reset_kk_hair(self) -> None:
+        self._active_kk_hair_parts.clear()
+        self.viewport.hair_offset_y = 0.0
+        self.viewport.hair_offset_z = 0.0
+        if hasattr(self, "kk_hair_y_slider"):
+            self.kk_hair_y_slider.set_value(0.0)
+            self.kk_hair_z_slider.set_value(0.0)
+        self._populate_kk_hair_grid()
+        self.load_retail_idol_3d(str(self.state.get("idol_id", "chr0101")))
+
+    def _populate_kk_hair_grid(self) -> None:
+        if not hasattr(self, "kk_hair_grid"):
+            return
+        idx = load_koikatsu_hair_index(self.koikatsu_hair_dir)
+        by_cat: dict[str, list[dict[str, Any]]] = {}
+        for it in idx.get("items", []):
+            by_cat.setdefault(it["category"], []).append(it)
+
+        labels = dict(KOIKATSU_HAIR_CATEGORIES)
+        for k, b in self.kk_hair_cat_btns.items():
+            cnt = len(by_cat.get(k, []))
+            dot = "●" if k in self._active_kk_hair_parts else ""
+            b.setText(f"{labels.get(k, k)}({cnt}){dot}")
+            b.setChecked(k == self._active_kk_hair_cat)
+
+        if self._active_kk_hair_parts:
+            txt = " + ".join(p["display_name"] for p in self._active_kk_hair_parts.values())
+            self.kk_hair_status_lbl.setText(f"当前恋活发型 ({len(self._active_kk_hair_parts)}件): {txt}")
+        else:
+            self.kk_hair_status_lbl.setText("当前恋活发型: （点击下方前发/后发/侧发/呆毛自由拼装）")
+
+        self.kk_hair_grid.clear()
+        none_it = QListWidgetItem("🚫 去掉此层")
+        none_it.setData(Qt.ItemDataRole.UserRole, None)
+        none_it.setIcon(self._placeholder_card_icon("去掉此层", size=(84, 84)))
+        self.kk_hair_grid.addItem(none_it)
+
+        cur = self._active_kk_hair_parts.get(self._active_kk_hair_cat)
+        for p in by_cat.get(self._active_kk_hair_cat, []):
+            sel = bool(cur and cur.get("item_id") == p["item_id"])
+            disp = str(p["display_name"])
+            short = disp if len(disp) <= 13 else (disp[:12] + "…")
+            it = QListWidgetItem(f"{'✅' if sel else ''}{short}")
+            it.setToolTip(f"{disp}\n来源: {p.get('source_bundle', '')} ({p.get('vertex_count', 0):,} 顶点)")
+            it.setData(Qt.ItemDataRole.UserRole, p)
+            tp = Path(p.get("thumb_path", "")) if p.get("thumb_path") else None
+            if tp and tp.exists():
+                it.setIcon(QIcon(QPixmap(str(tp))))
+            else:
+                it.setIcon(self._placeholder_card_icon(short, size=(84, 84)))
+            self.kk_hair_grid.addItem(it)
+            if sel:
+                self.kk_hair_grid.setCurrentItem(it)
+
+    def _on_kk_hair_card_clicked(self, item: QListWidgetItem) -> None:
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if data is None:
+            self._active_kk_hair_parts.pop(self._active_kk_hair_cat, None)
+        elif isinstance(data, dict):
+            self._active_kk_hair_parts[self._active_kk_hair_cat] = data
+        self._populate_kk_hair_grid()
+        if not self._active_kk_hair_parts:
+            self._reset_kk_hair()
+            return
+        loaded: list[LoadedModel] = []
+        for k, _ in KOIKATSU_HAIR_CATEGORIES:
+            p = self._active_kk_hair_parts.get(k)
+            if not p:
+                continue
+            gp = Path(p["gltf_path"])
+            if not gp.exists():
+                continue
+            mdl = load_gltf_model(gp, fallback_skin_png=self._current_skin_png, retail_extractor=self.extractor)
+            tp = Path(p.get("texture_path", "")) if p.get("texture_path") else None
+            for prim in mdl.primitives:
+                prim.is_hair = True
+                prim.is_skin = False
+                if tp and tp.exists():
+                    prim.texture_path = tp
+            loaded.append(mdl)
+        if loaded:
+            self._current_hair_model = merge_loaded_models(loaded)
+            self._capture_orig_hair_textures()
+            # Re-apply active hair color preset if user already picked one
+            cur_preset = str(self.state.get("hair_color_preset", "original"))
+            if cur_preset != "original":
+                self._apply_real_hair_color(cur_preset)
+            else:
+                self._update_viewport_scene()
 
     def _apply_skin_tone(self, rgb: tuple[float, float, float]) -> None:
         self.viewport.skin_tint = tuple(rgb)

@@ -681,6 +681,9 @@ class StarlitGLViewport(QOpenGLWidget):
         self.stocking_color = (0.05, 0.05, 0.07)
         self.stocking_opacity = 0.62
         self.stocking_height = 0.78
+        self.hair_offset_y = 0.0
+        self.hair_offset_z = 0.0
+        self.hair_scale = 1.0
         self.material_overrides: dict[str, dict[str, object]] = {}
 
         self._bounce_pos = 0.0
@@ -779,7 +782,12 @@ class StarlitGLViewport(QOpenGLWidget):
             items.append((head_mdl, (0.0, 0.0, 0.0), False))
 
         if hair_model:
-            hair_offset = head_anchor if float(hair_model.bbox_max[1]) < 0.75 else (0.0, 0.0, 0.0)
+            base_off = head_anchor if float(hair_model.bbox_max[1]) < 0.75 else (0.0, 0.0, 0.0)
+            hair_offset = (
+                base_off[0],
+                base_off[1] + float(self.hair_offset_y),
+                base_off[2] + float(self.hair_offset_z),
+            )
             items.append((hair_model, hair_offset, False))
 
         self._pending_models = items

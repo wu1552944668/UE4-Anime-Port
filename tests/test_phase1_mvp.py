@@ -535,6 +535,24 @@ class TestHeadlessCookerAndVisualGate(unittest.TestCase):
             recolor_face_eyebrow_png(src_f, out_f, target_hue_deg=205.0, sat_scale=0.85, val_scale=1.2)
             self.assertTrue(out_f.exists())
 
+    def test_koikatsu_obj_to_gltf_and_head_alignment(self) -> None:
+        from tools.ue4_mod_cli.koikatsu_asset_bridge import (
+            _normalize_kk_hair_mesh,
+            _parse_obj_text,
+            write_simple_gltf,
+        )
+
+        obj = "v 0.1 1.60 0.05\nv -0.1 1.60 0.05\nv 0.0 1.72 0.05\nvt 0.0 0.0\nvt 1.0 0.0\nvt 0.5 1.0\nvn 0.0 0.0 1.0\nf 1/1/1 2/2/1 3/3/1\n"
+        parsed = _parse_obj_text(obj)
+        self.assertIsNotNone(parsed)
+        pos, nrm, uv, idx = parsed
+        aligned = _normalize_kk_hair_mesh(pos)
+        self.assertLess(float(aligned[:, 1].max()), 0.30)  # Normalized from ~1.72m into head-local space!
+        with tempfile.TemporaryDirectory() as td:
+            out_g = write_simple_gltf(Path(td) / "kk_hair.gltf", aligned, nrm, uv, idx)
+            self.assertTrue(out_g.exists())
+            self.assertTrue(out_g.with_suffix(".bin").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
