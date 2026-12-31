@@ -361,16 +361,32 @@ def craft_ruby_hair(base_gltf: Path, out_dir: Path) -> dict[str, Any]:
         s_obj = _build_anime_hair_ribbon(f"Ruby_TailWisp_{i:02d}", pts, widths, thicks, twist_rad=0.60, material=ruby_mat)
         created_objs.append(s_obj)
 
-    # 3. Fluffy wavy right-side (-X, viewer's left) shoulder curls matching Ruby's asymmetric soft volume
-    for i in range(6):
-        t_y = -0.045 + i * 0.024
+    # 3. Seamless organic right-side (-X, viewer's left) layered bob sweeping from the upper crown
+    #    (tucked inside the crown at z=+0.195 so there is ZERO hard horizontal seam or parallel curtain strips!)
+    right_specs = [
+        # (y_root, y_mid, y_tip, x_out, z_tip, width_mid, twist)
+        (-0.042, -0.052, -0.062, -0.120, -0.088, 0.028, -0.22),
+        (-0.014, -0.020, -0.028, -0.128, -0.098, 0.032, -0.12),
+        ( 0.018,  0.016,  0.008, -0.130, -0.094, 0.034,  0.05),
+        ( 0.052,  0.056,  0.046, -0.124, -0.082, 0.032,  0.18),
+        ( 0.082,  0.088,  0.078, -0.106, -0.068, 0.028,  0.28),
+    ]
+    for i, (yr, ym, yt, xo, zt, wm, tw) in enumerate(right_specs):
         pts_r = [
-            (-0.088, t_y, 0.110),
-            (-0.122, t_y + 0.005, 0.040),
-            (-0.132, t_y + 0.008, -0.032),
-            (-0.112, t_y - 0.010, -0.092 - 0.012 * (i % 2)),
+            (-0.048, yr * 0.65, 0.196),
+            (-0.098, yr * 0.90, 0.135),
+            (xo,     ym,        0.042),
+            (xo - 0.005, ym - 0.006, -0.028),
+            (xo + 0.022, yt,    zt),
         ]
-        r_obj = _build_anime_hair_ribbon(f"Ruby_RightCurl_{i:02d}", pts_r, [0.018, 0.022, 0.018, 0.005], [0.009, 0.011, 0.009, 0.003], twist_rad=-0.35, material=ruby_mat)
+        r_obj = _build_anime_hair_ribbon(
+            f"Ruby_RightLayer_{i:02d}",
+            pts_r,
+            [0.016, wm * 0.85, wm, wm * 0.80, 0.007],
+            [0.008, 0.011, 0.012, 0.009, 0.003],
+            twist_rad=tw,
+            material=ruby_mat,
+        )
         created_objs.append(r_obj)
 
     # 3. Long signature face-framing side-locks (鬓角长发束 curving gently inward past chin/collarbone!)
