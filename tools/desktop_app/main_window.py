@@ -1001,8 +1001,8 @@ class StarlitMakerWindow(QMainWindow):
         zl.addLayout(zn_btns)
         ll.addWidget(zn_box)
 
-        # C. Koikatsu 7-Layer 3D Wardrobe Assembler
-        t_asm = QLabel("🧩 恋活式 7 层自由叠穿拼装台（实时合穿 + Blender 合模导出）")
+        # C. Koikatsu 7-Layer Visual 3D Part Card Wall
+        t_asm = QLabel("🧩 恋活式 7 层自由叠穿部件墙（带 3D 缩略图 · 点选即叠穿）")
         t_asm.setObjectName("secTitle")
         ll.addWidget(t_asm)
 
@@ -1010,30 +1010,66 @@ class StarlitMakerWindow(QMainWindow):
         asm_box.setObjectName("cardBox")
         al = QVBoxLayout(asm_box)
         al.setContentsMargins(8, 8, 8, 8)
-        al.setSpacing(5)
-        self.layer_combos: dict[str, QComboBox] = {}
-        for cat_key, cat_label in PART_CATEGORIES:
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            lbl = QLabel(cat_label)
-            lbl.setMinimumWidth(98)
-            cb = QComboBox()
-            _configure_compact_combo(cb, 10)
-            cb.addItem("（不穿 / 空）", "")
-            cb.currentIndexChanged.connect(lambda _=0: self._preview_layered_wardrobe_if_any())
-            self.layer_combos[cat_key] = cb
-            row.addWidget(lbl, 0)
-            row.addWidget(cb, 1)
-            al.addLayout(row)
+        al.setSpacing(6)
+
+        self._active_part_cat = "tops"
+        self._active_layer_parts: dict[str, dict[str, Any]] = {}
+        self.part_cat_btns: dict[str, QPushButton] = {}
+        cat_grid = QGridLayout()
+        cat_grid.setSpacing(4)
+        short_cats = [
+            ("base_body", "🧍素体"),
+            ("underwear", "👙内衣"),
+            ("tops", "👕上衣"),
+            ("outerwear", "🧥外套"),
+            ("bottoms", "👗下装"),
+            ("socks_shoes", "🧦袜鞋"),
+            ("accessories", "🎀饰品"),
+        ]
+        for idx, (ck, clbl) in enumerate(short_cats):
+            b = QPushButton(clbl)
+            b.setCheckable(True)
+            b.setChecked(ck == self._active_part_cat)
+            b.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+            b.clicked.connect(lambda _=False, k=ck: self._select_part_category(k))
+            self.part_cat_btns[ck] = b
+            cat_grid.addWidget(b, idx // 4, idx % 4)
+        btn_clr_lay = QPushButton("🧹清空")
+        btn_clr_lay.setToolTip("清空当前所有叠穿层")
+        btn_clr_lay.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+        btn_clr_lay.clicked.connect(self._clear_layered_wardrobe)
+        cat_grid.addWidget(btn_clr_lay, 1, 3)
+        al.addLayout(cat_grid)
+
+        self.active_layers_lbl = QLabel("当前已穿: （点击下方部件卡片开始自由叠穿）")
+        self.active_layers_lbl.setWordWrap(True)
+        self.active_layers_lbl.setStyleSheet("color:#56ccf2; font-size:11px;")
+        al.addWidget(self.active_layers_lbl)
+
+        self.part_card_grid = QListWidget()
+        self.part_card_grid.setObjectName("cardGrid")
+        self.part_card_grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.part_card_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.part_card_grid.setMovement(QListWidget.Movement.Static)
+        self.part_card_grid.setWrapping(True)
+        self.part_card_grid.setWordWrap(True)
+        self.part_card_grid.setSpacing(2)
+        self.part_card_grid.setIconSize(QSize(84, 112))
+        self.part_card_grid.setGridSize(QSize(102, 148))
+        self.part_card_grid.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.part_card_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.part_card_grid.setMinimumHeight(290)
+        self.part_card_grid.itemClicked.connect(self._on_part_card_clicked)
+        al.addWidget(self.part_card_grid, 1)
 
         asm_btns = QHBoxLayout()
         asm_btns.setSpacing(6)
-        btn_prev_lay = QPushButton("👗 刷新 3D 叠穿预览")
-        btn_prev_lay.clicked.connect(self._preview_layered_wardrobe)
+        btn_part_thumbs = QPushButton("🖼️ 刷部件缩略图")
+        btn_part_thumbs.clicked.connect(lambda: self._render_missing_part_thumbnails(silent=False))
         btn_bake_lay = QPushButton("⚡ Blender 合模导出 FBX")
         btn_bake_lay.setObjectName("cyanBtn")
         btn_bake_lay.clicked.connect(self._bake_layered_outfit_blender)
-        asm_btns.addWidget(btn_prev_lay, 1)
+        asm_btns.addWidget(btn_part_thumbs, 1)
         asm_btns.addWidget(btn_bake_lay, 1)
         al.addLayout(asm_btns)
         ll.addWidget(asm_box)
@@ -1890,85 +1926,181 @@ class StarlitMakerWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "拆件失败", str(exc))
 
+    def _select_part_category(self, cat_key: str) -> None:
+        self._active_part_cat = cat_key
+        for k, btn in self.part_cat_btns.items():
+            btn.setChecked(k == cat_key)
+        self._populate_part_library_combos()
+
+    def _clear_layered_wardrobe(self) -> None:
+        self._active_layer_parts.clear()
+        self._populate_part_library_combos()
+        self.load_official_costume_3d("cos001A")
+
     def _populate_part_library_combos(self) -> None:
-        if not hasattr(self, "layer_combos"):
+        if not hasattr(self, "part_card_grid"):
             return
         idx = load_part_library_index(self.part_library_dir)
         by_cat: dict[str, list[dict[str, Any]]] = {}
         for p in idx.get("parts", []):
             by_cat.setdefault(p["category"], []).append(p)
-        self._syncing_layers_ui = True
-        for cat_key, cb in self.layer_combos.items():
-            prev = cb.currentData()
-            cb.clear()
-            cb.addItem("（不穿 / 空）", "")
-            for p in by_cat.get(cat_key, []):
-                cb.addItem(f"{p['display_name']}", p)
-            if prev:
-                for i in range(cb.count()):
-                    d = cb.itemData(i)
-                    if isinstance(d, dict) and isinstance(prev, dict) and d.get("part_id") == prev.get("part_id"):
-                        cb.setCurrentIndex(i)
-                        break
-        self._syncing_layers_ui = False
 
-    def _preview_layered_wardrobe_if_any(self) -> None:
-        if getattr(self, "_syncing_layers_ui", False):
-            return
-        if any(isinstance(cb.currentData(), dict) for cb in self.layer_combos.values()):
+        short_names = {
+            "base_body": "🧍素体",
+            "underwear": "👙内衣",
+            "tops": "👕上衣",
+            "outerwear": "🧥外套",
+            "bottoms": "👗下装",
+            "socks_shoes": "🧦袜鞋",
+            "accessories": "🎀饰品",
+        }
+        for k, btn in self.part_cat_btns.items():
+            cnt = len(by_cat.get(k, []))
+            mark = "●" if k in self._active_layer_parts else ""
+            btn.setText(f"{short_names.get(k, k)}({cnt}){mark}")
+            btn.setChecked(k == self._active_part_cat)
+
+        if self._active_layer_parts:
+            worn = " + ".join(p["display_name"] for p in self._active_layer_parts.values())
+            self.active_layers_lbl.setText(f"当前已穿 ({len(self._active_layer_parts)}层): {worn}")
+        else:
+            self.active_layers_lbl.setText("当前已穿: （点击下方部件缩略图开始自由叠穿）")
+
+        self.part_card_grid.clear()
+        cur_part = self._active_layer_parts.get(self._active_part_cat)
+
+        # First card: Remove / None for this category
+        none_it = QListWidgetItem("🚫 不穿此层")
+        none_it.setData(Qt.ItemDataRole.UserRole, None)
+        none_it.setIcon(self._placeholder_card_icon("不穿此层", size=(84, 112)))
+        self.part_card_grid.addItem(none_it)
+
+        for p in by_cat.get(self._active_part_cat, []):
+            is_sel = bool(cur_part and cur_part.get("part_id") == p["part_id"])
+            disp = str(p["display_name"])
+            short = disp if len(disp) <= 13 else (disp[:12] + "…")
+            it = QListWidgetItem(f"{'✅' if is_sel else ''}{short}")
+            it.setToolTip(f"{disp}\n分类: {p['category']} | 来源: {p.get('source_label', '')}")
+            it.setData(Qt.ItemDataRole.UserRole, p)
+            tp = Path(p.get("thumb_path", "")) if p.get("thumb_path") else (Path(p["gltf_path"]).parent / "thumb.png")
+            if tp.exists():
+                it.setIcon(QIcon(QPixmap(str(tp))))
+            else:
+                it.setIcon(self._placeholder_card_icon(short, size=(84, 112)))
+            self.part_card_grid.addItem(it)
+            if is_sel:
+                self.part_card_grid.setCurrentItem(it)
+
+    def _on_part_card_clicked(self, item: QListWidgetItem) -> None:
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if data is None:
+            self._active_layer_parts.pop(self._active_part_cat, None)
+        elif isinstance(data, dict):
+            self._active_layer_parts[self._active_part_cat] = data
+        self._populate_part_library_combos()
+        if self._active_layer_parts:
             self._preview_layered_wardrobe()
+
+    def _load_single_part_model(self, p: dict[str, Any]) -> LoadedModel | None:
+        gp = Path(p["gltf_path"])
+        if not gp.exists():
+            return None
+        mdl = load_gltf_model(
+            gp,
+            fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
+            fallback_skin_lut_png=self._current_skin_lut_png,
+            retail_extractor=self.extractor,
+        )
+        if p.get("category") == "base_body":
+            for prim in mdl.primitives:
+                if not prim.is_outline:
+                    prim.is_skin = True
+                    if self._current_skin_png:
+                        prim.texture_path = self._current_skin_png
+                    if self._current_skin_lut_png:
+                        prim.lut_texture_path = self._current_skin_lut_png
+        return mdl
 
     def _preview_layered_wardrobe(self) -> None:
         # Always auto-ensure Base Body is worn underneath layered parts so the idol never becomes a floating head!
-        base_cb = self.layer_combos.get("base_body")
-        other_selected = [
-            cb.currentData()
-            for k, cb in self.layer_combos.items()
-            if k != "base_body" and isinstance(cb.currentData(), dict)
-        ]
-        if other_selected and base_cb and not isinstance(base_cb.currentData(), dict) and base_cb.count() > 1:
-            self._syncing_layers_ui = True
-            base_cb.setCurrentIndex(1)
-            self._syncing_layers_ui = False
+        if "base_body" not in self._active_layer_parts and self._active_layer_parts:
+            idx = load_part_library_index(self.part_library_dir)
+            base_cands = [p for p in idx.get("parts", []) if p["category"] == "base_body"]
+            if base_cands:
+                self._active_layer_parts["base_body"] = base_cands[0]
 
-        selected_parts = [cb.currentData() for cb in self.layer_combos.values() if isinstance(cb.currentData(), dict)]
+        ordered_keys = [k for k, _ in PART_CATEGORIES if k in self._active_layer_parts]
+        selected_parts = [self._active_layer_parts[k] for k in ordered_keys]
         if not selected_parts:
-            QMessageBox.information(self, "提示", "请先在上方 7 个叠穿层中至少选择一个部件。")
+            QMessageBox.information(self, "提示", "请先点击部件墙中的任意部件开始叠穿。")
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            loaded: list[LoadedModel] = []
-            for p in selected_parts:
-                gp = Path(p["gltf_path"])
-                if not gp.exists():
-                    continue
-                mdl = load_gltf_model(
-                    gp,
-                    fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
-                    fallback_skin_lut_png=self._current_skin_lut_png,
-                    retail_extractor=self.extractor,
-                )
-                if p.get("category") == "base_body":
-                    for prim in mdl.primitives:
-                        if not prim.is_outline:
-                            prim.is_skin = True
-                            if self._current_skin_png:
-                                prim.texture_path = self._current_skin_png
-                            if self._current_skin_lut_png:
-                                prim.lut_texture_path = self._current_skin_lut_png
-                loaded.append(mdl)
+            loaded = [m for m in (self._load_single_part_model(p) for p in selected_parts) if m is not None]
             if not loaded:
                 return
             self._current_body_model = merge_loaded_models(loaded)
             self._current_costume_label = f"叠穿组合 ({len(loaded)}层)"
             self._update_viewport_scene()
+            self._populate_part_library_combos()
         finally:
             QApplication.restoreOverrideCursor()
 
+    def _render_missing_part_thumbnails(self, silent: bool = False) -> int:
+        """Render real 3D thumbnails for every part in `part_library` (worn on base body so each piece is crystal clear)."""
+        idx = load_part_library_index(self.part_library_dir)
+        parts = idx.get("parts", [])
+        base_cands = [p for p in parts if p["category"] == "base_body"]
+        base_mdl = self._load_single_part_model(base_cands[0]) if base_cands else None
+        prev_stk = self.viewport.stocking_mode
+        self.viewport.stocking_mode = 0
+        self._current_pose = "idol_idle"
+        generated = 0
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for p in parts:
+                tp = Path(p.get("thumb_path", "")) if p.get("thumb_path") else (Path(p["gltf_path"]).parent / "thumb.png")
+                if tp.exists():
+                    continue
+                try:
+                    pm = self._load_single_part_model(p)
+                    if pm is None:
+                        continue
+                    layers = [base_mdl, pm] if (base_mdl is not None and p["category"] != "base_body") else [pm]
+                    self._current_body_model = merge_loaded_models(layers)
+                    self._update_viewport_scene()
+                    # Smart camera framing per category!
+                    cat = p["category"]
+                    if cat == "socks_shoes":
+                        self.viewport.yaw, self.viewport.pitch, self.viewport.dist = 0.20, -0.05, 1.42
+                        self.viewport.target[:] = [0.0, 0.36, 0.0]
+                    elif cat in ("tops", "outerwear", "underwear"):
+                        self.viewport.yaw, self.viewport.pitch, self.viewport.dist = 0.16, 0.03, 1.48
+                        self.viewport.target[:] = [0.0, 1.04, 0.0]
+                    elif cat == "bottoms":
+                        self.viewport.yaw, self.viewport.pitch, self.viewport.dist = 0.16, 0.02, 1.52
+                        self.viewport.target[:] = [0.0, 0.78, 0.0]
+                    else:
+                        self.viewport.set_view_preset("full")
+                    self._capture_current_viewport_thumb(tp)
+                    if tp.exists():
+                        generated += 1
+                except Exception:
+                    continue
+        finally:
+            self.viewport.stocking_mode = prev_stk
+            self.viewport.set_view_preset("full")
+            QApplication.restoreOverrideCursor()
+        self._populate_part_library_combos()
+        if not silent:
+            QMessageBox.information(self, "部件缩略图已刷新", f"共生成 {generated} 张 3D 部件缩略图！")
+        return generated
+
     def _bake_layered_outfit_blender(self) -> None:
-        selected_parts = [cb.currentData() for cb in self.layer_combos.values() if isinstance(cb.currentData(), dict)]
+        ordered_keys = [k for k, _ in PART_CATEGORIES if k in self._active_layer_parts]
+        selected_parts = [self._active_layer_parts[k] for k in ordered_keys]
         if not selected_parts:
-            QMessageBox.information(self, "提示", "请先在 7 层叠穿拼装台中选择要合并的部件。")
+            QMessageBox.information(self, "提示", "请先在 7 层部件墙中选择要合并的部件。")
             return
         blender_exe = Path(self.cfg.get("tools", {}).get("blender_exe", ""))
         if not blender_exe.exists():

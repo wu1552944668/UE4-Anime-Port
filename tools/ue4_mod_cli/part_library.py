@@ -216,11 +216,13 @@ def extract_submesh_gltf_part(
         "category": category,
         "display_name": display_name.strip(),
         "gltf_path": str(out_gltf),
+        "thumb_path": str(part_dir / "thumb.png"),
         "materials": list(keep_material_names),
         "source_label": source_label or source_gltf.stem,
         "prim_count": kept_prim_count,
     }
     idx = load_part_library_index(lib_dir)
+    idx["parts"] = [p for p in idx["parts"] if not (p["category"] == category and p["display_name"] == display_name.strip())]
     idx["parts"].append(entry)
     save_part_library_index(lib_dir, idx)
     return entry
@@ -421,11 +423,14 @@ def split_gltf_into_anatomical_parts(
             "category": cat,
             "display_name": disp,
             "gltf_path": str(out_gltf),
+            "thumb_path": str(part_dir / "thumb.png"),
             "materials": [cat],
             "source_label": source_label,
             "prim_count": len(items),
         }
         idx = load_part_library_index(lib_dir)
+        # Avoid exact (category, display_name) duplicates
+        idx["parts"] = [p for p in idx["parts"] if not (p["category"] == cat and p["display_name"] == disp)]
         idx["parts"].append(entry)
         save_part_library_index(lib_dir, idx)
         created.append(entry)
