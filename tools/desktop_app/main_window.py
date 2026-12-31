@@ -61,6 +61,8 @@ from tools.ue4_mod_cli.costume_workspace import (
 from tools.ue4_mod_cli.graphics_tuner import GRAPHICS_PRESETS, apply_real_game_graphics_preset
 from tools.ue4_mod_cli.koikatsu_asset_bridge import (
     KOIKATSU_HAIR_CATEGORIES,
+    delete_koikatsu_hair_items,
+    import_koikatsu_zipmod_hair,
     load_koikatsu_hair_index,
 )
 from tools.ue4_mod_cli.part_library import (
@@ -1160,8 +1162,8 @@ class StarlitMakerWindow(QMainWindow):
         hl.addWidget(btn_exp_custom)
         lay.addWidget(hr_box)
 
-        # 2. Koikatsu Sunshine Modular 4-Layer Hair Wall (Front / Back / Side / Ahoge)
-        t_kk = QLabel("🎀 恋活模块化发型拼装墙（前发 + 后发 + 侧发 + 呆毛自由组合）")
+        # 2. Unified Hairstyle Wall: 35 Starlit Original Hairs + Koikatsu Modular 4-Layer Hair Wall
+        t_kk = QLabel("🎀 发型库与恋活模块化拼装墙（星耀 35 款原版 + 恋活前/后/侧/呆毛 · 支持多选删除）")
         t_kk.setObjectName("secTitle")
         lay.addWidget(t_kk)
 
@@ -1174,23 +1176,34 @@ class StarlitMakerWindow(QMainWindow):
         self._active_kk_hair_cat = "front"
         self._active_kk_hair_parts: dict[str, dict[str, Any]] = {}
         self.kk_hair_cat_btns: dict[str, QPushButton] = {}
-        kk_cat_row = QHBoxLayout()
+        kk_cat_row = QGridLayout()
         kk_cat_row.setSpacing(4)
-        for ck, clbl in KOIKATSU_HAIR_CATEGORIES:
+        all_hair_cats = [("starlit", "⭐原版")] + list(KOIKATSU_HAIR_CATEGORIES)
+        for idx, (ck, clbl) in enumerate(all_hair_cats):
             b = QPushButton(clbl)
             b.setCheckable(True)
             b.setChecked(ck == self._active_kk_hair_cat)
             b.setStyleSheet("padding: 4px 5px; font-size: 11px;")
             b.clicked.connect(lambda _=False, k=ck: self._select_kk_hair_cat(k))
             self.kk_hair_cat_btns[ck] = b
-            kk_cat_row.addWidget(b)
+            kk_cat_row.addWidget(b, idx // 4, idx % 4)
+        btn_kk_del = QPushButton("🗑️删除")
+        btn_kk_del.setToolTip("删除选中的恋活发型卡片（支持 Ctrl/Shift 多选）")
+        btn_kk_del.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+        btn_kk_del.clicked.connect(self._delete_selected_kk_hairs)
+        kk_cat_row.addWidget(btn_kk_del, 1, 1)
+        btn_kk_imp = QPushButton("➕导入zipmod")
+        btn_kk_imp.setToolTip("导入外部恋活 .zipmod 发型包")
+        btn_kk_imp.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+        btn_kk_imp.clicked.connect(self._import_kk_zipmod_btn)
+        kk_cat_row.addWidget(btn_kk_imp, 1, 2)
         btn_kk_rst = QPushButton("↺原版发")
         btn_kk_rst.setStyleSheet("padding: 4px 5px; font-size: 11px;")
         btn_kk_rst.clicked.connect(self._reset_kk_hair)
-        kk_cat_row.addWidget(btn_kk_rst)
+        kk_cat_row.addWidget(btn_kk_rst, 1, 3)
         kl.addLayout(kk_cat_row)
 
-        self.kk_hair_status_lbl = QLabel("当前恋活发型组合: （点击下方前发/后发/侧发/呆毛自由拼装）")
+        self.kk_hair_status_lbl = QLabel("当前发型组合: （点击下方星耀原版或恋活前/后/侧/呆毛）")
         self.kk_hair_status_lbl.setWordWrap(True)
         self.kk_hair_status_lbl.setStyleSheet("color:#56ccf2; font-size:11px;")
         kl.addWidget(self.kk_hair_status_lbl)
@@ -1207,7 +1220,8 @@ class StarlitMakerWindow(QMainWindow):
         self.kk_hair_grid.setGridSize(QSize(102, 122))
         self.kk_hair_grid.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.kk_hair_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.kk_hair_grid.setMinimumHeight(230)
+        self.kk_hair_grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.kk_hair_grid.setMinimumHeight(240)
         self.kk_hair_grid.itemClicked.connect(self._on_kk_hair_card_clicked)
         kl.addWidget(self.kk_hair_grid, 1)
 
@@ -1716,9 +1730,10 @@ class StarlitMakerWindow(QMainWindow):
         for it in idx.get("items", []):
             by_cat.setdefault(it["category"], []).append(it)
 
-        labels = dict(KOIKATSU_HAIR_CATEGORIES)
+        labels = {"starlit": "⭐原版", **dict(KOIKATSU_HAIR_CATEGORIES)}
+        idols = self.asset_db.get("idols", [])
         for k, b in self.kk_hair_cat_btns.items():
-            cnt = len(by_cat.get(k, []))
+            cnt = len(idols) if k == "starlit" else len(by_cat.get(k, []))
             dot = "●" if k in self._active_kk_hair_parts else ""
             b.setText(f"{labels.get(k, k)}({cnt}){dot}")
             b.setChecked(k == self._active_kk_hair_cat)
@@ -1727,9 +1742,25 @@ class StarlitMakerWindow(QMainWindow):
             txt = " + ".join(p["display_name"] for p in self._active_kk_hair_parts.values())
             self.kk_hair_status_lbl.setText(f"当前恋活发型 ({len(self._active_kk_hair_parts)}件): {txt}")
         else:
-            self.kk_hair_status_lbl.setText("当前恋活发型: （点击下方前发/后发/侧发/呆毛自由拼装）")
+            self.kk_hair_status_lbl.setText("当前发型: 星耀季节原版（点击下方星耀35款或恋活前/后/侧/呆毛）")
 
         self.kk_hair_grid.clear()
+        if self._active_kk_hair_cat == "starlit":
+            icon_root = self.extractor.cache_root / "official_icons"
+            for idol in idols:
+                cid = str(idol["id"]).lower()
+                disp = f"{idol['name_jp']}"
+                it = QListWidgetItem(f"{disp}\n{cid}")
+                it.setToolTip(f"星耀季节原版发型: {idol['name_jp']} ({cid})")
+                it.setData(Qt.ItemDataRole.UserRole, {"_starlit_idol_hair": cid, "display_name": disp})
+                priv_thumb = icon_root / f"priv_001_{cid}_a_01.png"
+                if priv_thumb.exists():
+                    it.setIcon(QIcon(QPixmap(str(priv_thumb))))
+                else:
+                    it.setIcon(self._placeholder_card_icon(disp, size=(84, 84)))
+                self.kk_hair_grid.addItem(it)
+            return
+
         none_it = QListWidgetItem("🚫 去掉此层")
         none_it.setData(Qt.ItemDataRole.UserRole, None)
         none_it.setIcon(self._placeholder_card_icon("去掉此层", size=(84, 84)))
@@ -1752,8 +1783,56 @@ class StarlitMakerWindow(QMainWindow):
             if sel:
                 self.kk_hair_grid.setCurrentItem(it)
 
+    def _delete_selected_kk_hairs(self) -> None:
+        if self._active_kk_hair_cat == "starlit":
+            QMessageBox.information(self, "提示", "星耀季节原版 35 位偶像发型为只读资产，不支持删除。")
+            return
+        ids: list[str] = []
+        for it in self.kk_hair_grid.selectedItems():
+            d = it.data(Qt.ItemDataRole.UserRole)
+            if isinstance(d, dict) and d.get("item_id"):
+                ids.append(str(d["item_id"]))
+        if not ids:
+            QMessageBox.information(self, "提示", "请先选中一个或多个要删除的恋活发型卡片（支持 Ctrl/Shift 多选）。")
+            return
+        reply = QMessageBox.question(
+            self,
+            "确认删除发型",
+            f"确定从本地恋活发型库中永久移除选中的 {len(ids)} 个发型卡片吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        delete_koikatsu_hair_items(self.koikatsu_hair_dir, ids)
+        for k, v in list(self._active_kk_hair_parts.items()):
+            if v.get("item_id") in ids:
+                del self._active_kk_hair_parts[k]
+        self._populate_kk_hair_grid()
+
+    def _import_kk_zipmod_btn(self) -> None:
+        fp, _ = QFileDialog.getOpenFileName(
+            self, "导入恋活 .zipmod 发型包", str(self.repo_root), "Koikatsu Zipmod (*.zipmod *.zip)"
+        )
+        if not fp:
+            return
+        cat = self._active_kk_hair_cat if self._active_kk_hair_cat in ("front", "back", "side", "ahoge") else "back"
+        try:
+            added = import_koikatsu_zipmod_hair(Path(fp), self.koikatsu_hair_dir, category=cat)
+            self._populate_kk_hair_grid()
+            QMessageBox.information(self, "导入成功", f"已从 {Path(fp).name} 导入 {len(added)} 件恋活发型到 [{cat}] 分类！")
+        except Exception as exc:
+            QMessageBox.warning(self, "导入失败", str(exc))
+
     def _on_kk_hair_card_clicked(self, item: QListWidgetItem) -> None:
         data = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data, dict) and data.get("_starlit_idol_hair"):
+            cid = str(data["_starlit_idol_hair"])
+            self._active_kk_hair_parts.clear()
+            idx_cb = self.cross_hair_combo.findData(cid)
+            if idx_cb >= 0:
+                self.cross_hair_combo.setCurrentIndex(idx_cb)
+            self._populate_kk_hair_grid()
+            return
         if data is None:
             self._active_kk_hair_parts.pop(self._active_kk_hair_cat, None)
         elif isinstance(data, dict):

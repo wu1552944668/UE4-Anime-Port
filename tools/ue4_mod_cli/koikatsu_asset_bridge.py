@@ -166,6 +166,27 @@ def save_koikatsu_hair_index(lib_dir: Path, data: dict[str, Any]) -> Path:
     return ip
 
 
+def delete_koikatsu_hair_items(lib_dir: Path, item_ids: list[str]) -> int:
+    """Delete selected Koikatsu hair items from `lib_dir` and update `hair_index.json`."""
+    import shutil
+
+    id_set = set(item_ids)
+    idx = load_koikatsu_hair_index(lib_dir)
+    kept: list[dict[str, Any]] = []
+    removed = 0
+    for it in idx.get("items", []):
+        if it["item_id"] in id_set:
+            gdir = Path(it["gltf_path"]).parent
+            if gdir.exists() and lib_dir.resolve() in gdir.resolve().parents:
+                shutil.rmtree(gdir, ignore_errors=True)
+            removed += 1
+        else:
+            kept.append(it)
+    idx["items"] = kept
+    save_koikatsu_hair_index(lib_dir, idx)
+    return removed
+
+
 def _hair_category_from_name(bundle_name: str) -> str:
     low = bundle_name.lower()
     if "hair_f_" in low or "_f_" in low or "front" in low:
