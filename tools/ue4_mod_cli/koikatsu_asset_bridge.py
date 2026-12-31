@@ -177,14 +177,23 @@ def _hair_category_from_name(bundle_name: str) -> str:
     return "ahoge"
 
 
-def _normalize_kk_hair_mesh(pos: np.ndarray) -> np.ndarray:
-    """Normalize a Koikatsu hair mesh so its head-pivot matches Starlit Season's `head_anchor` (~1.375m)."""
+def _normalize_kk_hair_mesh(pos: np.ndarray, category: str = "front") -> np.ndarray:
+    """Normalize a Koikatsu hair mesh by auto-aligning its 96th-percentile crown Y to Starlit Season's
+    skull reference (+0.226m front/back, +0.162m side), handling both KK1 and KKS pivot differences."""
     p = pos.copy()
     ymax = float(p[:, 1].max())
     if ymax > 0.85:
         p[:, 1] -= 1.455
     p *= 0.96
     p[:, 2] += 0.014
+    target_y = {"front": 0.226, "back": 0.228, "side": 0.162}.get(category)
+    if target_y is not None and len(p) > 0:
+        cur_p96 = float(np.percentile(p[:, 1], 96))
+        p[:, 1] += (target_y - cur_p96)
+    if category == "front" and len(p) > 0:
+        cur_z95 = float(np.percentile(p[:, 2], 95))
+        if cur_z95 > 0.132:
+            p[:, 2] -= (cur_z95 - 0.126)
     return p
 
 
@@ -316,7 +325,7 @@ def extract_koikatsu_hair_bundles(
             pos_list, nrm_list, uv_list, idx_list = [], [], [], []
             v_off = 0
             for p, n, u, ix in parts:
-                pos_list.append(_normalize_kk_hair_mesh(p))
+                pos_list.append(_normalize_kk_hair_mesh(p, category=cat))
                 nrm_list.append(n)
                 uv_list.append(u)
                 idx_list.append(ix + v_off)
