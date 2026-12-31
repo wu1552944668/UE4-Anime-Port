@@ -1942,14 +1942,21 @@ class StarlitMakerWindow(QMainWindow):
                 gp = Path(p["gltf_path"])
                 if not gp.exists():
                     continue
-                loaded.append(
-                    load_gltf_model(
-                        gp,
-                        fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
-                        fallback_skin_lut_png=self._current_skin_lut_png,
-                        retail_extractor=self.extractor,
-                    )
+                mdl = load_gltf_model(
+                    gp,
+                    fallback_skin_png=self._current_skin_png or self._shared_bank.get("skin_png"),
+                    fallback_skin_lut_png=self._current_skin_lut_png,
+                    retail_extractor=self.extractor,
                 )
+                if p.get("category") == "base_body":
+                    for prim in mdl.primitives:
+                        if not prim.is_outline:
+                            prim.is_skin = True
+                            if self._current_skin_png:
+                                prim.texture_path = self._current_skin_png
+                            if self._current_skin_lut_png:
+                                prim.lut_texture_path = self._current_skin_lut_png
+                loaded.append(mdl)
             if not loaded:
                 return
             self._current_body_model = merge_loaded_models(loaded)
