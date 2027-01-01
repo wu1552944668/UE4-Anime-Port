@@ -127,7 +127,7 @@ def pack_staging_dir(
 
     if repak_exe and repak_exe.exists():
         subprocess.run(
-            [str(repak_exe), "pack", str(staging_dir), str(out_pak)],
+            [str(repak_exe), "pack", "--version", "V4", str(staging_dir), str(out_pak)],
             check=True,
         )
     elif unrealpak_exe and unrealpak_exe.exists():

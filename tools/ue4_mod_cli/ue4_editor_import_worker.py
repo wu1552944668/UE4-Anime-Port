@@ -109,19 +109,33 @@ def _import_skeletal_mesh_fbx(entry):
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     imported_paths = [str(p) for p in task.get_editor_property("imported_object_paths")]
 
-    # Assign exact retail Material asset path (e.g. /Game/Model/Character/Chr/chr0101/Material/MI_chr_chr0101_hair)
+    # Assign exact retail Material / MaterialInstanceConstant asset path
+    # (e.g. /Game/Model/Character/Chr/chr0101/Material/MI_chr_chr0101_hair)
     mat_overrides = entry.get("material_overrides") or []
     if mat_overrides and imported_paths:
         sm_obj = unreal.EditorAssetLibrary.load_asset(imported_paths[0])
         if sm_obj and sm_obj.get_class().get_name() == "SkeletalMesh":
             mat_factory = unreal.MaterialFactoryNew()
+            mic_factory = unreal.MaterialInstanceConstantFactoryNew()
             asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
             new_mats = list(sm_obj.get_editor_property("materials"))
             for idx, mpath in enumerate(mat_overrides):
+                pkg_dir = mpath.rsplit("/", 1)[0]
+                mat_name = mpath.rsplit("/", 1)[1]
+                want_mic = mat_name.startswith("MI_")
+                want_cls = unreal.MaterialInstanceConstant if want_mic else unreal.Material
+                want_cls_name = "MaterialInstanceConstant" if want_mic else "Material"
+                if unreal.EditorAssetLibrary.does_asset_exist(mpath):
+                    existing = unreal.EditorAssetLibrary.load_asset(mpath)
+                    if existing and existing.get_class().get_name() != want_cls_name:
+                        unreal.EditorAssetLibrary.delete_asset(mpath)
                 if not unreal.EditorAssetLibrary.does_asset_exist(mpath):
-                    pkg_dir = mpath.rsplit("/", 1)[0]
-                    mat_name = mpath.rsplit("/", 1)[1]
-                    asset_tools.create_asset(mat_name, pkg_dir, unreal.Material, mat_factory)
+                    asset_tools.create_asset(
+                        mat_name,
+                        pkg_dir,
+                        want_cls,
+                        mic_factory if want_mic else mat_factory,
+                    )
                 mat_obj = unreal.EditorAssetLibrary.load_asset(mpath)
                 if mat_obj and idx < len(new_mats):
                     new_mats[idx].set_editor_property("material_interface", mat_obj)

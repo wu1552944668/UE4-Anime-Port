@@ -417,7 +417,7 @@ def build_master_costume_pak(
     if tmp_pak.exists():
         tmp_pak.unlink()
 
-    cmd = [str(repak_exe), "pack", "--version", "V8B", "--compression", "Zlib", str(stage_dir), str(tmp_pak)]
+    cmd = [str(repak_exe), "pack", "--version", "V4", "--compression", "Zlib", str(stage_dir), str(tmp_pak)]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"repak pack failed: {proc.stderr or proc.stdout}")
