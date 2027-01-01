@@ -22,17 +22,17 @@ from typing import Any
 SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "diagonal_low_fixed": {
         "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 绝对防钻地)",
-        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48°（头左上/脚右下）+ Pitch -19° + 广角 Zoom=0.14 + 防钻地偏移",
+        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48°（头左上/脚右下）+ Pitch -21° + Yaw +8° + 广角 Zoom=0.14",
         "fixed": True,
         "use_low_height_table": True,
         "distance": 240.0,
-        "pitch_front": -19.0,
-        "pitch_bottom": -19.0,
-        "pitch_top": -19.0,
-        "pitch_side": -19.0,
-        "yaw_fixed": 20.0,
+        "pitch_front": -21.0,
+        "pitch_bottom": -21.0,
+        "pitch_top": -21.0,
+        "pitch_side": -21.0,
+        "yaw_fixed": 8.0,
         "yaw_side": 42.0,
-        "yaw_orbit": 135.0,
+        "yaw_orbit": 165.0,
         "focal_up": 0.42,
         "focal_mid": 0.34,
         "focal_long": 0.16,
@@ -40,7 +40,7 @@ SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
         "interp_time": 999.0,
         "random_time": 999.0,
         "roll_deg": 48.0,
-        "target_offset_z": 12.0,
+        "target_offset_z": 14.0,
     },
     "stage_fixed_wide": {
         "label": "🎯 舞台全景固定机位",
@@ -395,7 +395,7 @@ def patch_live_camera_uexp(
                     if sec == "TrackConfig":
                         base_d = 300.0
                     elif sec == "PendulumConfig":
-                        base_d = 420.0
+                        base_d = 380.0
                     elif sec == "PanConfig":
                         base_d = 205.0
                     elif sec == "AllPanConfig":
@@ -431,7 +431,7 @@ def patch_live_camera_uexp(
                 elif pname == "RotateLeftYaw":
                     nv = 30.0
                 elif pname == "RotateTopPitch":
-                    nv = 14.0 + pitch_bias
+                    nv = -6.0 + pitch_bias
                 elif pname == "RotateBottomPitch":
                     nv = -14.0 + pitch_bias
                 if nv is not None:
@@ -444,26 +444,27 @@ def patch_live_camera_uexp(
                     np_ = st["pitch_front"] + pitch_bias
                     ny_ = float(st.get("yaw_fixed", 18.0))
                 elif sec in ("UpBackConfig", "PanConfig"):
-                    # 左.png / 后2.png: clean floor-safe side & rear-quarter low angles (Roll=0)
+                    # 下.png (front-low) & 左.png (side-low): clean floor-safe angles (Roll=0)
                     if pname == "RotateRight":
-                        np_, ny_ = -18.0 + pitch_bias, -42.0
+                        np_, ny_ = -20.0 + pitch_bias, -18.0
                     elif pname == "RotateLeft":
-                        np_, ny_ = -18.0 + pitch_bias, 42.0
+                        np_, ny_ = -20.0 + pitch_bias, 18.0
                     elif pname == "MoveRotateInRight":
-                        np_, ny_ = -17.0 + pitch_bias, -135.0
+                        np_, ny_ = -18.0 + pitch_bias, -45.0
                     elif pname == "MoveRotateInLeft":
-                        np_, ny_ = -17.0 + pitch_bias, 135.0
+                        np_, ny_ = -18.0 + pitch_bias, 45.0
                     elif pname == "OffsetRotateInRight":
-                        np_, ny_ = -8.0 + pitch_bias, 25.0
+                        np_, ny_ = -8.0 + pitch_bias, 15.0
                     elif pname == "OffsetRotateInLeft":
-                        np_, ny_ = -8.0 + pitch_bias, -25.0
+                        np_, ny_ = -8.0 + pitch_bias, -15.0
                 elif sec == "AllPanConfig":
+                    # 后.png / 后2.png: clean rear & rear-quarter low-angle views
                     if pname in ("OffsetRotateInRight", "OffsetRotateInLeft"):
-                        np_, ny_, nr_ = -14.0 + pitch_bias, 0.0, 0.0
+                        np_, ny_, nr_ = -16.0 + pitch_bias, 0.0, 0.0
                     elif pname == "MoveRotateInRight":
-                        np_, ny_, nr_ = -15.0 + pitch_bias, -145.0, 0.0
+                        np_, ny_, nr_ = -17.0 + pitch_bias, -165.0, 0.0
                     elif pname == "MoveRotateInLeft":
-                        np_, ny_, nr_ = -15.0 + pitch_bias, 145.0, 0.0
+                        np_, ny_, nr_ = -17.0 + pitch_bias, 165.0, 0.0
                 else:
                     if pname == "RotateRight":
                         np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_side"]
