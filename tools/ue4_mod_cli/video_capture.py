@@ -65,8 +65,7 @@ def find_starlit_window_title() -> str | None:
         buf = ctypes.create_unicode_buffer(length + 1)
         GetWindowTextW(hwnd, buf, length + 1)
         title = buf.value
-        low = title.lower()
-        if ("starlit" in low or "idolmaster" in low or "idolm@ster" in low) and "studio" not in low and "工具箱" not in low:
+        if title.strip().upper().startswith("THE IDOLM@STER STARLIT SEASON"):
             found.append(title)
         return True
 
@@ -150,14 +149,22 @@ def capture_game_clip(
             raise RuntimeError("ffmpeg 录制超时，已自动终止残留进程。")
 
     try:
-        # Prefer GPU NVENC for minimal CPU impact; fallback to fast x264
-        res = _run_ffmpeg(["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20"])
-        encoder_used = "h264_nvenc"
-        if res.returncode != 0 or not out_mp4.exists() or out_mp4.stat().st_size < 1024:
-            res = _run_ffmpeg(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
-            encoder_used = "libx264"
-            if res.returncode != 0:
-                raise RuntimeError(f"ffmpeg 录制失败:\n{(res.stderr or '')[-500:]}")
+        # Prefer NVIDIA NVENC GPU encoder (compatible with all ffmpeg builds), fallback to Windows MediaFoundation H.264 -> mpeg4
+        encoder_chain = [
+            ("h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "fast", "-b:v", "10M"]),
+            ("h264_mf", ["-c:v", "h264_mf", "-b:v", "10M"]),
+            ("mpeg4", ["-c:v", "mpeg4", "-q:v", "3"]),
+        ]
+        encoder_used = ""
+        last_err = ""
+        for enc_name, enc_args in encoder_chain:
+            res = _run_ffmpeg(enc_args)
+            if res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size >= 1024:
+                encoder_used = enc_name
+                break
+            last_err = (res.stderr or "")[-500:]
+        if not encoder_used:
+            raise RuntimeError(f"ffmpeg 录制失败:\n{last_err}")
     finally:
         # Always restore game back to 1.0x normal speed after clip capture!
         set_runtime_speed(repo_root, 1.0)
