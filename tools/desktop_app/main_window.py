@@ -672,7 +672,9 @@ class StarlitMakerWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         w = QWidget()
+        w.setMinimumWidth(0)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(10)
@@ -767,72 +769,84 @@ class StarlitMakerWindow(QMainWindow):
         cb_lay = QVBoxLayout(cap_box)
         cb_lay.setContentsMargins(10, 10, 10, 10)
         cb_lay.setSpacing(6)
-        lbl_cap = QLabel("🎞️ 路线 B · 实机快测出片对比（720p小窗 vs 全屏 · 1x/2x/3x）")
+        lbl_cap = QLabel("🎞️ 路线 B · 引擎内 DX11 直出与实机快测")
         lbl_cap.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 12px;")
         cb_lay.addWidget(lbl_cap)
+
+        def _shrink_combo(cb: QComboBox, min_chars: int = 5) -> None:
+            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(min_chars)
+            cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
         cap_row1 = QHBoxLayout()
         cap_row1.setSpacing(5)
         self.cap_profile_combo = QComboBox()
         _configure_compact_combo(self.cap_profile_combo, 6)
+        _shrink_combo(self.cap_profile_combo, 8)
         for pk, pinfo in CAPTURE_PROFILES.items():
             self.cap_profile_combo.addItem(pinfo["label"], pk)
         self.cap_speed_combo = QComboBox()
         _configure_compact_combo(self.cap_speed_combo, 6)
-        for slbl, sval in [("1x 原速(成品)", 1.0), ("2x 倍速快测", 2.0), ("3x 极速快测", 3.0)]:
+        _shrink_combo(self.cap_speed_combo, 5)
+        for slbl, sval in [("1x 原速", 1.0), ("2x 快测", 2.0), ("3x 极速", 3.0)]:
             self.cap_speed_combo.addItem(slbl, sval)
-        self.cap_speed_combo.setCurrentIndex(1)  # default 2x fast preview
+        self.cap_speed_combo.setCurrentIndex(1)
         self.cap_dur_combo = QComboBox()
         _configure_compact_combo(self.cap_dur_combo, 6)
-        for dlbl, dval in [("15秒片段", 15.0), ("30秒片段", 30.0), ("60秒片段", 60.0), ("120秒全曲", 120.0)]:
+        _shrink_combo(self.cap_dur_combo, 5)
+        for dlbl, dval in [("15秒", 15.0), ("30秒", 30.0), ("60秒", 60.0), ("120秒全曲", 120.0)]:
             self.cap_dur_combo.addItem(dlbl, dval)
         self.cap_dur_combo.setCurrentIndex(1)
-        cap_row1.addWidget(self.cap_profile_combo, 2)
-        cap_row1.addWidget(self.cap_speed_combo, 1)
-        cap_row1.addWidget(self.cap_dur_combo, 1)
+        cap_row1.addWidget(self.cap_profile_combo, 3)
+        cap_row1.addWidget(self.cap_speed_combo, 2)
+        cap_row1.addWidget(self.cap_dur_combo, 2)
         cb_lay.addLayout(cap_row1)
 
-        # S4U Direct Song / Stage / 5-Idol Unit Selector
+        # S4U Direct Song / Stage / 5-Idol Unit Selector (2-row compact grid, zero horizontal overflow!)
         s4u_row_ss = QHBoxLayout()
         s4u_row_ss.setSpacing(5)
         self.cap_song_combo = QComboBox()
         _configure_compact_combo(self.cap_song_combo, 10)
+        _shrink_combo(self.cap_song_combo, 8)
         for sid, slbl in S4U_SONGS:
             self.cap_song_combo.addItem(slbl, sid)
         self.cap_stage_combo = QComboBox()
         _configure_compact_combo(self.cap_stage_combo, 10)
+        _shrink_combo(self.cap_stage_combo, 8)
         for stid, stlbl in S4U_STAGES:
             self.cap_stage_combo.addItem(stlbl, stid)
         s4u_row_ss.addWidget(self.cap_song_combo, 1)
         s4u_row_ss.addWidget(self.cap_stage_combo, 1)
         cb_lay.addLayout(s4u_row_ss)
 
-        s4u_row_idols = QHBoxLayout()
-        s4u_row_idols.setSpacing(4)
+        s4u_grid_idols = QGridLayout()
+        s4u_grid_idols.setHorizontalSpacing(4)
+        s4u_grid_idols.setVerticalSpacing(4)
         self.cap_idol_combos: list[QComboBox] = []
         for idx, slot_lbl in enumerate(["C位", "2号", "3号", "4号", "5号"]):
             cb_i = QComboBox()
             _configure_compact_combo(cb_i, 10)
+            _shrink_combo(cb_i, 5)
             cb_i.addItem(f"{slot_lbl}:沿用", "")
             self.cap_idol_combos.append(cb_i)
-            s4u_row_idols.addWidget(cb_i, 1)
-        cb_lay.addLayout(s4u_row_idols)
+            s4u_grid_idols.addWidget(cb_i, idx // 3, idx % 3)
+        cb_lay.addLayout(s4u_grid_idols)
 
-        self.chk_cap_final = QCheckBox("1:1 正式成品模式（输出到 output/；取消则输出快测到 tmp/preview_clips/）")
+        self.chk_cap_final = QCheckBox("1:1 正式成品模式（存 output/，取消则存 tmp/）")
         self.chk_cap_final.setChecked(False)
         self.chk_cap_final.setStyleSheet("color: #cbd5e1; font-size: 11px;")
         cb_lay.addWidget(self.chk_cap_final)
 
         cap_row2 = QHBoxLayout()
         cap_row2.setSpacing(6)
-        btn_launch_cap = QPushButton("🚀 按此画质启动游戏")
+        btn_launch_cap = QPushButton("🚀 按此画质启动")
         btn_launch_cap.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_launch_cap.clicked.connect(self._on_launch_capture_game)
-        btn_grab_clip = QPushButton("🔴 抓取并自动还原原速 MP4")
+        btn_grab_clip = QPushButton("🔴 抓取还原 MP4")
         btn_grab_clip.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_grab_clip.setStyleSheet(
             "QPushButton { background: #9f1239; color: #ffffff; font-weight: 700; "
-            "border-radius: 7px; padding: 6px 10px; border: 1px solid #fb7185; }"
+            "border-radius: 7px; padding: 6px 8px; border: 1px solid #fb7185; }"
             "QPushButton:hover { background: #be123c; }"
         )
         btn_grab_clip.clicked.connect(self._on_capture_game_clip)
@@ -840,7 +854,10 @@ class StarlitMakerWindow(QMainWindow):
         cap_row2.addWidget(btn_grab_clip, 1)
         cb_lay.addLayout(cap_row2)
 
-        self.btn_silent_bg_cap = QPushButton("🎬 引擎内直出渲染 MP4（DX11 显存直取 · 固定步长零掉帧 · 不抢鼠）")
+        self.btn_silent_bg_cap = QPushButton("🎬 引擎内 DX11 直出 MP4（零掉帧 · 不抢鼠）")
+        self.btn_silent_bg_cap.setToolTip(
+            "专用后台 DX11 显存直取模式：自动选歌/舞台/5人编队、固定步长零掉帧、零窗口边框、不抢占鼠标与焦点"
+        )
         self.btn_silent_bg_cap.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_silent_bg_cap.setStyleSheet(
             "QPushButton { background: #0f766e; color: #ffffff; font-weight: 700; "
