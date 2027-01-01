@@ -91,6 +91,12 @@ from tools.ue4_mod_cli.mod_catalog import (
 )
 from tools.ue4_mod_cli.camera_builder import LIVE_CAMERA_PRESETS, build_camera_master_pak
 from tools.ue4_mod_cli.param_builder import build_maker_param_pak
+from tools.ue4_mod_cli.video_capture import (
+    CAPTURE_PROFILES,
+    capture_game_clip,
+    launch_game_in_capture_profile,
+    set_runtime_speed,
+)
 
 from .gl_viewport import StarlitGLViewport
 from .gltf_loader import (
@@ -753,6 +759,60 @@ class StarlitMakerWindow(QMainWindow):
             lb.addWidget(self.sliders[k])
         lay.addWidget(live_box)
 
+        # ---- Card 2: Route B Fast 720p / HD & 1x/2x/3x Video Capture Lab ----
+        cap_box = QFrame()
+        cap_box.setObjectName("cardBox")
+        cb_lay = QVBoxLayout(cap_box)
+        cb_lay.setContentsMargins(10, 10, 10, 10)
+        cb_lay.setSpacing(6)
+        lbl_cap = QLabel("🎞️ 路线 B · 实机快测出片对比（720p小窗 vs 全屏 · 1x/2x/3x）")
+        lbl_cap.setStyleSheet("color: #38bdf8; font-weight: 700; font-size: 12px;")
+        cb_lay.addWidget(lbl_cap)
+
+        cap_row1 = QHBoxLayout()
+        cap_row1.setSpacing(5)
+        self.cap_profile_combo = QComboBox()
+        _configure_compact_combo(self.cap_profile_combo, 6)
+        for pk, pinfo in CAPTURE_PROFILES.items():
+            self.cap_profile_combo.addItem(pinfo["label"], pk)
+        self.cap_speed_combo = QComboBox()
+        _configure_compact_combo(self.cap_speed_combo, 6)
+        for slbl, sval in [("1x 原速(成品)", 1.0), ("2x 倍速快测", 2.0), ("3x 极速快测", 3.0)]:
+            self.cap_speed_combo.addItem(slbl, sval)
+        self.cap_speed_combo.setCurrentIndex(1)  # default 2x fast preview
+        self.cap_dur_combo = QComboBox()
+        _configure_compact_combo(self.cap_dur_combo, 6)
+        for dlbl, dval in [("15秒片段", 15.0), ("30秒片段", 30.0), ("60秒片段", 60.0), ("120秒全曲", 120.0)]:
+            self.cap_dur_combo.addItem(dlbl, dval)
+        self.cap_dur_combo.setCurrentIndex(1)
+        cap_row1.addWidget(self.cap_profile_combo, 2)
+        cap_row1.addWidget(self.cap_speed_combo, 1)
+        cap_row1.addWidget(self.cap_dur_combo, 1)
+        cb_lay.addLayout(cap_row1)
+
+        cap_row2 = QHBoxLayout()
+        cap_row2.setSpacing(6)
+        btn_launch_cap = QPushButton("🚀 按此画质启动游戏")
+        btn_launch_cap.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_launch_cap.clicked.connect(self._on_launch_capture_game)
+        btn_grab_clip = QPushButton("🔴 抓取并自动还原原速 MP4")
+        btn_grab_clip.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_grab_clip.setStyleSheet(
+            "QPushButton { background: #9f1239; color: #ffffff; font-weight: 700; "
+            "border-radius: 7px; padding: 6px 10px; border: 1px solid #fb7185; }"
+            "QPushButton:hover { background: #be123c; }"
+        )
+        btn_grab_clip.clicked.connect(self._on_capture_game_clip)
+        cap_row2.addWidget(btn_launch_cap, 1)
+        cap_row2.addWidget(btn_grab_clip, 1)
+        cb_lay.addLayout(cap_row2)
+
+        cap_tip = QLabel("热键：游戏中按 F6=1x原速 / F7=2x倍速 / F8=3x极速（零黑框）；抓取完自动降回 1x 60fps MP4。")
+        cap_tip.setWordWrap(True)
+        cap_tip.setStyleSheet("color: #8ea0c8; font-size: 10.5px;")
+        cb_lay.addWidget(cap_tip)
+        lay.addWidget(cap_box)
+
         # ---- Compact Optional Photo Mode Unlock (kept minimal, out of the way) ----
         photo_box = QFrame()
         photo_box.setObjectName("cardBox")
@@ -827,6 +887,54 @@ class StarlitMakerWindow(QMainWindow):
             )
         except Exception as exc:
             QMessageBox.warning(self, "生成镜头包失败", str(exc))
+
+    def _on_launch_capture_game(self) -> None:
+        game_exe = (
+            self.repo_root
+            / "local_assets"
+            / "THE IDOLM@STER STARLIT SEASON"
+            / "StarlitSeason"
+            / "Binaries"
+            / "Win64"
+            / "StarlitSeason-Win64-Shipping.exe"
+        )
+        prof = str(self.cap_profile_combo.currentData() or "720p_window")
+        try:
+            set_runtime_speed(self.repo_root, 1.0)
+            launch_game_in_capture_profile(game_exe, prof)
+            self.status_lbl.setText(f"已启动游戏：{CAPTURE_PROFILES[prof]['label']}")
+        except Exception as exc:
+            QMessageBox.warning(self, "启动游戏失败", str(exc))
+
+    def _on_capture_game_clip(self) -> None:
+        prof = str(self.cap_profile_combo.currentData() or "720p_window")
+        spd = float(self.cap_speed_combo.currentData() or 2.0)
+        dur = float(self.cap_dur_combo.currentData() or 30.0)
+        wall = max(3.0, dur / spd)
+        self.status_lbl.setText(f"正在抓取 {prof} ({spd:.0f}x 倍速，预计耗时 {wall:.0f}s)...")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents()
+        try:
+            res = capture_game_clip(
+                repo_root=self.repo_root,
+                live_duration_sec=dur,
+                speed=spd,
+                tag=prof,
+            )
+            self.status_lbl.setText(f"录制完成：{Path(res['out_mp4']).name} ({res['size_mb']} MB)")
+            out_p = Path(res["out_mp4"])
+            subprocess.Popen(["explorer", "/select,", str(out_p)])
+            QMessageBox.information(
+                self,
+                "实机测试视频已生成",
+                f"文件：{out_p.name} ({res['size_mb']} MB)\n"
+                f"编码器：{res['encoder']} | 原速时长：~{res['live_duration_sec']:.0f}s（实际仅耗时 {res['wall_sec']:.1f}s！）\n"
+                f"已自动还原游戏为 1.0x 原速，并为您打开视频所在文件夹。",
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "抓取视频失败", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _build_body_page(self) -> QWidget:
         w = QWidget()
