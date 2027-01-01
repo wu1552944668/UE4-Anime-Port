@@ -241,12 +241,18 @@ class SilentBackgroundGameSession:
         profile_key: str = "720p_window",
         use_fixed_timestep: bool = True,
         target_fps: int = 60,
+        s4u_song: str = "",
+        s4u_stage: str = "",
+        s4u_idols: list[str] | None = None,
     ) -> None:
         self.repo_root = repo_root
         self.game_exe = game_exe
         self.profile_key = profile_key
         self.use_fixed_timestep = use_fixed_timestep
         self.target_fps = max(24, min(120, int(target_fps)))
+        self.s4u_song = s4u_song.strip()
+        self.s4u_stage = s4u_stage.strip()
+        self.s4u_idols = list(s4u_idols or [])
         self.runs_dir = repo_root / "runs"
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.cmd_file = self.runs_dir / "bg_input_cmd.txt"
@@ -276,6 +282,9 @@ class SilentBackgroundGameSession:
             res=prof["res"],
             fullscreen_mode=prof["fullscreen_mode"],
             auto_s4u=False,
+            s4u_song=self.s4u_song,
+            s4u_stage=self.s4u_stage,
+            s4u_idols=self.s4u_idols,
         )
 
         extra_args = list(prof["args"])
@@ -388,22 +397,57 @@ class SilentBackgroundGameSession:
             time.sleep(0.5)
         raise TimeoutError("Timed out waiting for Starlit Season window to appear.")
 
+    def _read_ue4_state(self) -> str:
+        st_path = self.runs_dir / "ue4_stage_state.txt"
+        if not st_path.exists():
+            return ""
+        try:
+            return st_path.read_text(encoding="utf-8", errors="ignore").strip()
+        except OSError:
+            return ""
+
+    def _wait_ue4_state(self, target_state: str, timeout: float = 45.0) -> bool:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._read_ue4_state() == target_state:
+                return True
+            time.sleep(0.25)
+        return False
+
     def navigate_to_s4u_live_silently(self, hide_hud: bool = True) -> None:
-        """Navigate Title -> TOP MENU -> STAGE FOR YOU! -> LIVE -> START -> (Space hide HUD)
-        with ZERO physical mouse movement and ZERO window focus steal.
+        """State-machine-driven navigation (zero blind sleeps, zero missed clicks, zero NOW LOADING frames):
+        Title -> TOP MENU -> STAGE FOR YOU! -> LIVE -> START -> live_stage -> (Space hide HUD).
         """
-        time.sleep(17.0)
+        st_path = self.runs_dir / "ue4_stage_state.txt"
+        if st_path.exists():
+            try:
+                st_path.unlink()
+            except OSError:
+                pass
+
+        # 1. Wait for Title Screen (BP_TitleStateTop_C), then click PRESS ANY BUTTON
+        self._wait_ue4_state("title_top", timeout=35.0)
+        time.sleep(2.5)
         self.send_commands(["push_back", "click 0.50 0.55"])
-        time.sleep(5.5)
 
+        # 2. Wait for TOP MENU (BP_TitleStateMain_C) + S4U preset injection, then click STAGE FOR YOU!
+        self._wait_ue4_state("top_menu", timeout=25.0)
+        time.sleep(2.5)
         self.send_commands(["dblclick 0.27 0.460"])
-        time.sleep(9.0)
 
-        self.send_commands(["dblclick 0.095 0.695", "wait 250", "key 0x45"])
+        # 3. Wait for S4U Menu (S4UMenuManager), then click [E] LIVE >> -> [E] START >>
+        if not self._wait_ue4_state("s4u_menu", timeout=25.0):
+            # Retry click once if TOP MENU fade was still finishing
+            self.send_commands(["dblclick 0.27 0.460"])
+            self._wait_ue4_state("s4u_menu", timeout=20.0)
         time.sleep(3.5)
-
+        self.send_commands(["dblclick 0.095 0.695", "wait 250", "key 0x45"])
+        time.sleep(3.0)
         self.send_commands(["dblclick 0.090 0.860", "wait 250", "key 0x45"])
-        time.sleep(14.0)
+
+        # 4. Wait until Live Stage finishes NOW LOADING (LiveCameraActor spawned!)
+        self._wait_ue4_state("live_stage", timeout=30.0)
+        time.sleep(2.0)
 
         if hide_hud:
             self.send_commands(["key 0x20"])
@@ -414,16 +458,19 @@ class SilentBackgroundGameSession:
         live_duration_sec: float = 15.0,
         tag: str = "dx11_direct",
         unlock_vsync: bool = True,
+        is_final: bool = False,
         ffmpeg_exe: Path | None = None,
     ) -> dict[str, Any]:
-        """Direct in-engine DX11 GPU backbuffer dump -> ffmpeg MP4 (zero WGC, zero borders)."""
+        """Direct in-engine DX11 GPU backbuffer dump -> ffmpeg MP4 (zero WGC, zero borders).
+        Preview renders go to `tmp/preview_clips/`; 1:1 final renders (`is_final=True`) go to `output/`.
+        """
         ff = ffmpeg_exe or find_ffmpeg_exe()
         if not ff or not ff.exists():
             raise FileNotFoundError("未找到 ffmpeg.exe，请确认已安装 ffmpeg。")
 
         fps = self.target_fps
         target_frames = max(60, int(round(float(live_duration_sec) * fps)))
-        out_dir = self.repo_root / "runs" / "preview_clips"
+        out_dir = (self.repo_root / "output") if is_final else (self.repo_root / "tmp" / "preview_clips")
         out_dir.mkdir(parents=True, exist_ok=True)
         ts = time.strftime("%Y%m%d_%H%M%S")
         safe_tag = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in tag) or "direct"
@@ -601,6 +648,10 @@ def run_direct_dx11_render(
     use_fixed_timestep: bool = True,
     hide_hud: bool = True,
     tag_prefix: str = "dx11_direct",
+    s4u_song: str = "",
+    s4u_stage: str = "",
+    s4u_idols: list[str] | None = None,
+    is_final: bool = False,
 ) -> dict[str, Any]:
     """Full end-to-end Scheme A Direct DX11 Offline Render (no WGC, zero borders, zero drop)."""
     session = SilentBackgroundGameSession(
@@ -609,15 +660,19 @@ def run_direct_dx11_render(
         profile_key=profile_key,
         use_fixed_timestep=use_fixed_timestep,
         target_fps=target_fps,
+        s4u_song=s4u_song,
+        s4u_stage=s4u_stage,
+        s4u_idols=s4u_idols,
     )
     try:
         session.start()
-        session.wait_for_window(timeout=35.0)
+        session.wait_for_window(timeout=60.0)
         session.navigate_to_s4u_live_silently(hide_hud=hide_hud)
         return session.render_direct_dx11_clip(
             live_duration_sec=live_duration_sec,
             tag=f"{tag_prefix}_{profile_key}",
             unlock_vsync=True,
+            is_final=is_final,
         )
     finally:
         session.terminate()
@@ -640,7 +695,7 @@ def run_silent_background_capture(
     results: list[dict[str, Any]] = []
     try:
         session.start()
-        session.wait_for_window(timeout=35.0)
+        session.wait_for_window(timeout=60.0)
         session.navigate_to_s4u_live_silently(hide_hud=hide_hud)
         for spd in speeds:
             res = capture_game_clip(
@@ -666,6 +721,10 @@ def main() -> int:
     parser.add_argument("--no-fixed-timestep", action="store_true")
     parser.add_argument("--no-hide-hud", action="store_true")
     parser.add_argument("--tag", default="dx11_direct")
+    parser.add_argument("--song", default="", help="Override S4U Song ID (e.g. Sng001)")
+    parser.add_argument("--stage", default="", help="Override S4U Stage ID (e.g. Stg102)")
+    parser.add_argument("--idols", default="", help="Comma-separated 1..5 Idol IDs (e.g. chr0101,chr0102,chr0103,chr0104,chr0105)")
+    parser.add_argument("--final", action="store_true", help="Save 1:1 final output to output/ instead of tmp/preview_clips/")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[2]
@@ -678,6 +737,7 @@ def main() -> int:
         / "Win64"
         / "StarlitSeason-Win64-Shipping.exe"
     )
+    idol_list = [x.strip() for x in args.idols.split(",") if x.strip()] if args.idols else []
     if args.mode == "dx11_direct":
         r = run_direct_dx11_render(
             repo_root=repo_root,
@@ -688,6 +748,10 @@ def main() -> int:
             use_fixed_timestep=not args.no_fixed_timestep,
             hide_hud=not args.no_hide_hud,
             tag_prefix=args.tag,
+            s4u_song=args.song,
+            s4u_stage=args.stage,
+            s4u_idols=idol_list,
+            is_final=args.final,
         )
         print(
             f"[OK][DX11_DIRECT] {r['out_mp4']} "

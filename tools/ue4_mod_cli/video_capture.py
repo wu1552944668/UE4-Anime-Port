@@ -89,6 +89,9 @@ def write_runtime_command(
     res: tuple[int, int] | None = None,
     fullscreen_mode: int | None = None,
     auto_s4u: bool = False,
+    s4u_song: str = "",
+    s4u_stage: str = "",
+    s4u_idols: list[str] | None = None,
 ) -> Path:
     """Write pure-text command file polled by UE4SS StarlitAutoCaptureMod (zero shell popups)."""
     runs_dir = repo_root / "runs"
@@ -104,6 +107,14 @@ def write_runtime_command(
         lines.append(f"fsmode={fullscreen_mode}")
     if auto_s4u:
         lines.append("autos4u=1")
+    if s4u_song:
+        lines.append(f"s4u_song={s4u_song.strip()}")
+    if s4u_stage:
+        lines.append(f"s4u_stage={s4u_stage.strip()}")
+    if s4u_idols:
+        cleaned = [c.strip() for c in s4u_idols if c and c.strip()]
+        if cleaned:
+            lines.append("s4u_idols=" + ",".join(cleaned))
     cmd_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return cmd_path
 
@@ -246,7 +257,7 @@ def capture_game_clip(
     live_duration_sec = max(4.0, min(180.0, float(live_duration_sec)))
     wall_sec = max(2.5, live_duration_sec / speed)
 
-    out_dir = repo_root / "runs" / "preview_clips"
+    out_dir = repo_root / "tmp" / "preview_clips"
     out_dir.mkdir(parents=True, exist_ok=True)
     ts = time.strftime("%Y%m%d_%H%M%S")
     safe_tag = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in tag) or "clip"

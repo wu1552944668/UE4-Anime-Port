@@ -92,6 +92,7 @@ from tools.ue4_mod_cli.mod_catalog import (
 from tools.ue4_mod_cli.camera_builder import LIVE_CAMERA_PRESETS, build_camera_master_pak
 from tools.ue4_mod_cli.param_builder import build_maker_param_pak
 from tools.ue4_mod_cli.bg_capture_launcher import run_direct_dx11_render, run_silent_background_capture
+from tools.ue4_mod_cli.s4u_catalog import S4U_SONGS, S4U_STAGES
 from tools.ue4_mod_cli.video_capture import (
     CAPTURE_PROFILES,
     capture_game_clip,
@@ -791,6 +792,37 @@ class StarlitMakerWindow(QMainWindow):
         cap_row1.addWidget(self.cap_dur_combo, 1)
         cb_lay.addLayout(cap_row1)
 
+        # S4U Direct Song / Stage / 5-Idol Unit Selector
+        s4u_row_ss = QHBoxLayout()
+        s4u_row_ss.setSpacing(5)
+        self.cap_song_combo = QComboBox()
+        _configure_compact_combo(self.cap_song_combo, 10)
+        for sid, slbl in S4U_SONGS:
+            self.cap_song_combo.addItem(slbl, sid)
+        self.cap_stage_combo = QComboBox()
+        _configure_compact_combo(self.cap_stage_combo, 10)
+        for stid, stlbl in S4U_STAGES:
+            self.cap_stage_combo.addItem(stlbl, stid)
+        s4u_row_ss.addWidget(self.cap_song_combo, 1)
+        s4u_row_ss.addWidget(self.cap_stage_combo, 1)
+        cb_lay.addLayout(s4u_row_ss)
+
+        s4u_row_idols = QHBoxLayout()
+        s4u_row_idols.setSpacing(4)
+        self.cap_idol_combos: list[QComboBox] = []
+        for idx, slot_lbl in enumerate(["C位", "2号", "3号", "4号", "5号"]):
+            cb_i = QComboBox()
+            _configure_compact_combo(cb_i, 10)
+            cb_i.addItem(f"{slot_lbl}:沿用", "")
+            self.cap_idol_combos.append(cb_i)
+            s4u_row_idols.addWidget(cb_i, 1)
+        cb_lay.addLayout(s4u_row_idols)
+
+        self.chk_cap_final = QCheckBox("1:1 正式成品模式（输出到 output/；取消则输出快测到 tmp/preview_clips/）")
+        self.chk_cap_final.setChecked(False)
+        self.chk_cap_final.setStyleSheet("color: #cbd5e1; font-size: 11px;")
+        cb_lay.addWidget(self.chk_cap_final)
+
         cap_row2 = QHBoxLayout()
         cap_row2.setSpacing(6)
         btn_launch_cap = QPushButton("🚀 按此画质启动游戏")
@@ -958,20 +990,42 @@ class StarlitMakerWindow(QMainWindow):
             / "StarlitSeason-Win64-Shipping.exe"
         )
         prof = str(self.cap_profile_combo.currentData() or "720p_window")
-        spd = float(self.cap_speed_combo.currentData() or 2.0)
         dur = float(self.cap_dur_combo.currentData() or 30.0)
+        song_id = str(self.cap_song_combo.currentData() or "")
+        stage_id = str(self.cap_stage_combo.currentData() or "")
+        idol_ids = [str(cb.currentData() or "") for cb in self.cap_idol_combos]
+        if not any(idol_ids):
+            idol_ids = []
+        is_final = self.chk_cap_final.isChecked()
         self.btn_silent_bg_cap.setEnabled(False)
-        self.status_lbl.setText(f"DX11 引擎内直出渲染中（{prof} · 60fps 固定步长 · 不抢鼠标与焦点）...")
+        self.status_lbl.setText(
+            f"DX11 引擎内直出渲染中（{prof} · {song_id or '原曲'} / {stage_id or '原舞台'} · "
+            f"{'output/ 成品' if is_final else 'tmp/ 快测'}）..."
+        )
 
         class _SilentCaptureWorker(QThread):
             done = Signal(object, str)
 
-            def __init__(self, repo_root: Path, exe: Path, p: str, d: float) -> None:
+            def __init__(
+                self,
+                repo_root: Path,
+                exe: Path,
+                p: str,
+                d: float,
+                sng: str,
+                stg: str,
+                idols: list[str],
+                final_flag: bool,
+            ) -> None:
                 super().__init__()
                 self._repo_root = repo_root
                 self._exe = exe
                 self._p = p
                 self._d = d
+                self._sng = sng
+                self._stg = stg
+                self._idols = idols
+                self._final = final_flag
 
             def run(self) -> None:
                 try:
@@ -983,13 +1037,19 @@ class StarlitMakerWindow(QMainWindow):
                         target_fps=60,
                         use_fixed_timestep=True,
                         hide_hud=True,
-                        tag_prefix="dx11_direct",
+                        tag_prefix="final_1x" if self._final else "dx11_direct",
+                        s4u_song=self._sng,
+                        s4u_stage=self._stg,
+                        s4u_idols=self._idols,
+                        is_final=self._final,
                     )
                     self.done.emit(res, "")
                 except Exception as exc:
                     self.done.emit(None, str(exc))
 
-        self._bg_cap_worker = _SilentCaptureWorker(self.repo_root, game_exe, prof, dur)
+        self._bg_cap_worker = _SilentCaptureWorker(
+            self.repo_root, game_exe, prof, dur, song_id, stage_id, idol_ids, is_final
+        )
 
         def _on_done(res: Any, err: str) -> None:
             self.btn_silent_bg_cap.setEnabled(True)
@@ -1834,12 +1894,25 @@ class StarlitMakerWindow(QMainWindow):
         if hasattr(self, "cross_hair_combo"):
             self.cross_hair_combo.clear()
             self.cross_hair_combo.addItem("本尊原版发型", "")
+        prev_cap_idols = [str(cb.currentData() or "") for cb in getattr(self, "cap_idol_combos", [])]
+        for idx, cb_i in enumerate(getattr(self, "cap_idol_combos", [])):
+            slot_lbl = ["C位", "2号", "3号", "4号", "5号"][idx]
+            cb_i.clear()
+            cb_i.addItem(f"{slot_lbl}:沿用", "")
         for idol in self.asset_db["idols"]:
             label = f"{idol['name_jp']} ({idol['id']}) — {idol['group']}"
             self.idol_combo.addItem(label, idol["id"])
             self.header_idol_combo.addItem(label, idol["id"])
             if hasattr(self, "cross_hair_combo"):
                 self.cross_hair_combo.addItem(f"{idol['name_jp']} 的发型 ({idol['id']})", idol["id"])
+            for idx, cb_i in enumerate(getattr(self, "cap_idol_combos", [])):
+                slot_lbl = ["C位", "2号", "3号", "4号", "5号"][idx]
+                cb_i.addItem(f"{slot_lbl}:{idol['name_jp']}", idol["id"])
+        for idx, cb_i in enumerate(getattr(self, "cap_idol_combos", [])):
+            if idx < len(prev_cap_idols) and prev_cap_idols[idx]:
+                ci = cb_i.findData(prev_cap_idols[idx])
+                if ci >= 0:
+                    cb_i.setCurrentIndex(ci)
         self._syncing_idol_ui = False
 
         self._populate_tryon_lists()

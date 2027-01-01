@@ -12,6 +12,7 @@ games/
 local_assets/
 workspace_work/
 runs/
+tmp/
 output/
 staging/
 dist/

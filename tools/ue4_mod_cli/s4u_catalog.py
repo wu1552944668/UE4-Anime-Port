@@ -1,0 +1,63 @@
+"""Official Starlit Season S4U Song & Stage catalog for direct Studio selection."""
+
+from __future__ import annotations
+
+# Official Starlit Season songs (Sng001 .. Sng030)
+S4U_SONGS: list[tuple[str, str]] = [
+    ("", "沿用游戏内上次歌曲（不修改）"),
+    ("Sng001", "Sng001 · SESSION! (5人曲)"),
+    ("Sng002", "Sng002 · THE IDOLM@STER (3人曲)"),
+    ("Sng003", "Sng003 · アイシテの呪縛 ~Je vous aime~ (5人曲)"),
+    ("Sng004", "Sng004 · Thank You!"),
+    ("Sng005", "Sng005 · Spread the Wings!!"),
+    ("Sng006", "Sng006 · オーバーマスター"),
+    ("Sng007", "Sng007 · GR@TITUDE"),
+    ("Sng008", "Sng008 · READY!!"),
+    ("Sng009", "Sng009 · 自分REST@RT"),
+    ("Sng010", "Sng010 · M@STERPIECE"),
+    ("Sng011", "Sng011 · THE IDOLM@STER"),
+    ("Sng012", "Sng012 · Star!!"),
+    ("Sng013", "Sng013 · Shine!!"),
+    ("Sng014", "Sng014 · 1st CALL"),
+    ("Sng015", "Sng015 · 夏のBang!!"),
+    ("Sng016", "Sng016 · なんどでも笑おう"),
+    ("Sng017", "Sng017 · 1st LIVE / Sng017"),
+    ("Sng018", "Sng018 · 1st LIVE / Sng018"),
+    ("Sng019", "Sng019 · Sng019"),
+    ("Sng020", "Sng020 · Sng020"),
+    ("Sng021", "Sng021 · Sng021"),
+    ("Sng022", "Sng022 · Sng022"),
+    ("Sng023", "Sng023 · Sng023"),
+    ("Sng024", "Sng024 · Sng024"),
+    ("Sng025", "Sng025 · Sng025"),
+    ("Sng026", "Sng026 · Sng026"),
+    ("Sng027", "Sng027 · Sng027"),
+    ("Sng028", "Sng028 · Sng028"),
+    ("Sng029", "Sng029 · Sng029"),
+    ("Sng030", "Sng030 · Sng030"),
+]
+
+# Official Starlit Season Live stages (from MD_Stage.uasset)
+S4U_STAGES: list[tuple[str, str]] = [
+    ("", "沿用游戏内上次舞台（不修改）"),
+    ("Stg101", "Stg101 · ワンダーアリーナ (5人舞台)"),
+    ("Stg102", "Stg102 · ライブハウス (3人舞台)"),
+    ("Stg103", "Stg103 · ステージ 103"),
+    ("Stg104", "Stg104 · 屋外フェスステージ / 104"),
+    ("Stg111", "Stg111 · ライブハウス / 111"),
+    ("Stg112", "Stg112 · ホールステージ / 112"),
+    ("Stg114", "Stg114 · 特設ステージ / 114"),
+    ("Stg115", "Stg115 · 特設ステージ / 115"),
+    ("Stg116", "Stg116 · 特設ステージ / 116"),
+    ("Stg120", "Stg120 · 特設ステージ / 120"),
+    ("Stg201", "Stg201 · 大型アリーナ / 201"),
+    ("Stg202", "Stg202 · 大型アリーナ / 202"),
+    ("Stg203", "Stg203 · 大型アリーナ / 203"),
+    ("Stg204", "Stg204 · 大型アリーナ / 204"),
+    ("Stg205", "Stg205 · 大型アリーナ / 205"),
+    ("Stg206", "Stg206 · 大型アリーナ / 206"),
+    ("Stg207", "Stg207 · 大型アリーナ / 207"),
+    ("Stg208", "Stg208 · 大型アリーナ / 208"),
+    ("Stg209", "Stg209 · 大型アリーナ / 209"),
+    ("Stg210", "Stg210 · スターリットドーム (210)"),
+]
