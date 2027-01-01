@@ -1368,49 +1368,156 @@ class StarlitMakerWindow(QMainWindow):
     def _build_mods_page(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(8)
 
+        # Header row: title + live stats + quick import/refresh
         top = QHBoxLayout()
-        t = QLabel("🧩 ~mods 6 大类管理器（双击启停 · 右键管理）")
-        t.setObjectName("secTitle")
-        btn_ref = QPushButton("重新扫描")
+        top.setSpacing(6)
+        self.mod_mgr_title = QLabel("🧩 Mod 分类管理")
+        self.mod_mgr_title.setObjectName("secTitle")
+        self.mod_mgr_stats = QLabel("启用 0/0")
+        self.mod_mgr_stats.setStyleSheet(
+            "color: #9ba7c6; font-size: 11px; background: #1a2035; "
+            "border: 1px solid #2b3554; border-radius: 9px; padding: 2px 8px;"
+        )
+        btn_imp = QPushButton("➕导入")
+        btn_imp.setStyleSheet("padding: 4px 8px; font-size: 11px;")
+        btn_imp.clicked.connect(self._import_costume_mod)
+        btn_ref = QPushButton("🔄刷新")
+        btn_ref.setStyleSheet("padding: 4px 8px; font-size: 11px;")
         btn_ref.clicked.connect(self._refresh_all_data)
-        top.addWidget(t, 1)
-        top.addWidget(btn_ref, 0)
+        top.addWidget(self.mod_mgr_title)
+        top.addWidget(self.mod_mgr_stats)
+        top.addStretch(1)
+        top.addWidget(btn_imp)
+        top.addWidget(btn_ref)
         lay.addLayout(top)
 
+        # 2-row Category Filter Pills
+        self._active_mod_cat = "ALL"
+        self._mod_cat_buttons: dict[str, QPushButton] = {}
+        cat_rows = [
+            [("ALL", "全部"), ("01_Camera", "🎥镜头"), ("02_Body_Skin", "🧍身体"), ("03_Physics", "✨物理")],
+            [("04_Costumes", "👗服装"), ("05_Hair_Face", "💇脸发"), ("06_System_UI", "⚙️系统"), ("CONFLICTS", "⚠️冲突")],
+        ]
+        for row_defs in cat_rows:
+            r = QHBoxLayout()
+            r.setSpacing(4)
+            for key, lbl in row_defs:
+                btn = QPushButton(lbl)
+                btn.setCheckable(True)
+                btn.setChecked(key == "ALL")
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.clicked.connect(lambda _chk=False, k=key: self._select_mod_category_filter(k))
+                self._mod_cat_buttons[key] = btn
+                r.addWidget(btn, 1)
+            lay.addLayout(r)
+        self._style_mod_cat_buttons()
+
+        # Search + 1-click batch enable / vanilla restore for current filter
         flt = QHBoxLayout()
+        flt.setSpacing(4)
         self.mod_search = QLineEdit()
-        self.mod_search.setPlaceholderText("搜索 Mod / 中文用途 / 分类...")
+        self.mod_search.setPlaceholderText("🔍 搜索 Mod 名称或中文用途...")
         self.mod_search.textChanged.connect(self._populate_mods_list)
-        self.chk_only_conf = QCheckBox("仅看冲突")
-        self.chk_only_conf.toggled.connect(self._populate_mods_list)
+        btn_en_all = QPushButton("✅全启")
+        btn_en_all.setToolTip("启用当前筛选列表中的全部 Mod")
+        btn_en_all.setStyleSheet("padding: 4px 8px; font-size: 11px;")
+        btn_en_all.clicked.connect(lambda: self._batch_set_filtered_mods(True))
+        btn_dis_all = QPushButton("⏸还原原版")
+        btn_dis_all.setToolTip("停用当前筛选列表中的全部 Mod（一键还原游戏原版，随时可点全启恢复）")
+        btn_dis_all.setStyleSheet(
+            "padding: 4px 8px; font-size: 11px; color: #ffd08a; "
+            "background: #2b2333; border: 1px solid #594466; border-radius: 6px;"
+        )
+        btn_dis_all.clicked.connect(lambda: self._batch_set_filtered_mods(False))
         flt.addWidget(self.mod_search, 1)
-        flt.addWidget(self.chk_only_conf)
+        flt.addWidget(btn_en_all)
+        flt.addWidget(btn_dis_all)
         lay.addLayout(flt)
 
-        mbar = QHBoxLayout()
-        mbar.setSpacing(4)
-        for txt, fn in [
-            ("➕导入", self._import_costume_mod),
-            ("✏️重命名", self._rename_selected_manager_mod),
-            ("👁️启停", self._toggle_selected_manager_mod),
-            ("🗑️删除", self._delete_selected_manager_mod),
-            ("📂定位", self._reveal_selected_manager_mod),
-        ]:
-            b = QPushButton(txt)
-            b.setStyleSheet("padding: 4px 8px; font-size: 12px;")
-            b.clicked.connect(fn)
-            mbar.addWidget(b)
-        lay.addLayout(mbar)
-
+        # Clean 2-line Card List (zero horizontal scrollbar!)
         self.mods_list = QListWidget()
+        self.mods_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.mods_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.mods_list.setSpacing(5)
+        self.mods_list.setStyleSheet(
+            "QListWidget { background: transparent; border: none; outline: none; }"
+            "QListWidget::item { background: transparent; border: none; padding: 0px; }"
+            "QListWidget::item:selected { background: transparent; }"
+        )
         self.mods_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.mods_list.customContextMenuRequested.connect(self._on_manager_mod_context_menu)
-        self.mods_list.itemDoubleClicked.connect(self._on_toggle_mod_item)
         lay.addWidget(self.mods_list, 1)
         return w
+
+    def _style_mod_cat_buttons(self) -> None:
+        for k, btn in self._mod_cat_buttons.items():
+            active = k == self._active_mod_cat
+            btn.setChecked(active)
+            if active:
+                bg = "#4b2338" if k == "CONFLICTS" else "#3a2444"
+                bd = "#ff6b8b" if k == "CONFLICTS" else "#e85d9e"
+                fg = "#ffffff"
+            else:
+                bg = "#171c2d"
+                bd = "#26304d"
+                fg = "#b4c0dc"
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {bg}; border: 1px solid {bd}; color: {fg}; "
+                "border-radius: 7px; padding: 4px 4px; font-size: 11px; font-weight: 600; }}"
+                "QPushButton:hover { border-color: #7c8fc4; color: #ffffff; }"
+            )
+
+    def _select_mod_category_filter(self, cat_key: str) -> None:
+        self._active_mod_cat = cat_key
+        self._style_mod_cat_buttons()
+        self._populate_mods_list()
+
+    def _get_filtered_mods(self) -> list[dict[str, Any]]:
+        q = self.mod_search.text().strip().lower() if hasattr(self, "mod_search") else ""
+        cat = getattr(self, "_active_mod_cat", "ALL")
+        result: list[dict[str, Any]] = []
+        for m in self.catalog_data.get("mods", []):
+            if cat == "CONFLICTS":
+                if not m.get("conflicts"):
+                    continue
+            elif cat != "ALL":
+                rel = str(m.get("rel_path", "")).replace("\\", "/")
+                if not rel.startswith(cat + "/") and m.get("category_key") != cat:
+                    continue
+            hay = f"{m.get('rel_path', '')} {m.get('name', '')} {m.get('summary_zh', '')} {m.get('category_label', '')}".lower()
+            if q and q not in hay:
+                continue
+            result.append(m)
+        return result
+
+    def _batch_set_filtered_mods(self, enable: bool) -> None:
+        mods = self._get_filtered_mods()
+        targets = [m for m in mods if bool(m.get("enabled")) != enable]
+        if not targets:
+            QMessageBox.information(
+                self,
+                "无需切换",
+                "当前筛选列表中的所有 Mod 已经是" + ("启用状态。" if enable else "停用状态（已还原原版）。"),
+            )
+            return
+        action_txt = "启用" if enable else "停用（还原游戏原版）"
+        reply = QMessageBox.question(
+            self,
+            f"批量{action_txt}",
+            f"确定将当前筛选的 {len(targets)} 个 Mod 全部{action_txt}吗？\n\n（无损切换，重启游戏后生效，可随时一键恢复）",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        for m in targets:
+            try:
+                toggle_mod(self.mods_dir, m["rel_path"], enable)
+            except Exception:
+                continue
+        self._refresh_all_data()
 
     # ------------------------------------------------------------------
     # Data Loading & Real 3D Idol + Costume Extraction
@@ -3182,23 +3289,177 @@ class StarlitMakerWindow(QMainWindow):
 
     def _populate_mods_list(self) -> None:
         self.mods_list.clear()
-        q = self.mod_search.text().strip().lower()
-        only_c = self.chk_only_conf.isChecked()
-        for m in self.catalog_data.get("mods", []):
-            if only_c and not m["conflicts"]:
-                continue
-            hay = f"{m['rel_path']} {m['summary_zh']} {m['category_label']}".lower()
-            if q and q not in hay:
-                continue
-            st = "🟢启用" if m["enabled"] else "⚪禁用"
-            cf = f"  ⚠️冲突:{len(m['conflicts'])}" if m["conflicts"] else ""
-            it = QListWidgetItem(f"[{st}] [{m['category_label']}] {m['rel_path']} — {m['summary_zh']}{cf}")
-            it.setData(Qt.ItemDataRole.UserRole, (m["rel_path"], m["enabled"]))
-            if m["conflicts"]:
-                it.setForeground(QColor("#ff8a8a"))
-            elif not m["enabled"]:
-                it.setForeground(QColor("#78829e"))
+        all_mods = self.catalog_data.get("mods", [])
+
+        # Update category pill counts and live stats badge
+        counts: dict[str, int] = {
+            "ALL": len(all_mods),
+            "01_Camera": 0,
+            "02_Body_Skin": 0,
+            "03_Physics": 0,
+            "04_Costumes": 0,
+            "05_Hair_Face": 0,
+            "06_System_UI": 0,
+            "CONFLICTS": 0,
+        }
+        for m in all_mods:
+            rel = str(m.get("rel_path", "")).replace("\\", "/")
+            top_dir = rel.split("/", 1)[0] if "/" in rel else ""
+            if top_dir in counts:
+                counts[top_dir] += 1
+            if m.get("conflicts"):
+                counts["CONFLICTS"] += 1
+
+        short_labels = {
+            "ALL": "全部",
+            "01_Camera": "🎥镜头",
+            "02_Body_Skin": "🧍身体",
+            "03_Physics": "✨物理",
+            "04_Costumes": "👗服装",
+            "05_Hair_Face": "💇脸发",
+            "06_System_UI": "⚙️系统",
+            "CONFLICTS": "⚠️冲突",
+        }
+        for k, btn in getattr(self, "_mod_cat_buttons", {}).items():
+            btn.setText(f"{short_labels[k]}({counts.get(k, 0)})")
+
+        if hasattr(self, "mod_mgr_stats"):
+            self.mod_mgr_stats.setText(
+                f"启用 {self.catalog_data.get('enabled_mods', 0)}/{len(all_mods)}"
+            )
+
+        cat_badge_colors = {
+            "01_Camera": ("镜头", "#233657", "#7cc4ff"),
+            "02_Body_Skin": ("身体", "#38254a", "#d7a6ff"),
+            "03_Physics": ("物理", "#3f2e1d", "#ffd080"),
+            "04_Costumes": ("服装", "#422038", "#ff9ec8"),
+            "05_Hair_Face": ("脸发", "#1d3d3c", "#74f2ce"),
+            "06_System_UI": ("系统", "#252d42", "#b4c2e0"),
+        }
+
+        filtered = self._get_filtered_mods()
+        for m in filtered:
+            enabled = bool(m.get("enabled"))
+            has_conf = bool(m.get("conflicts"))
+            rel = str(m.get("rel_path", "")).replace("\\", "/")
+            top_dir = rel.split("/", 1)[0] if "/" in rel else ""
+            badge_txt, badge_bg, badge_fg = cat_badge_colors.get(
+                top_dir, (str(m.get("category_label", "其他"))[:2], "#252d42", "#b4c2e0")
+            )
+            size_bytes = int(m.get("size_bytes", 0) or 0)
+            if size_bytes <= 0 and m.get("abs_path") and Path(m["abs_path"]).exists():
+                size_bytes = Path(m["abs_path"]).stat().st_size
+            size_mb = size_bytes / (1024.0 * 1024.0)
+            if size_mb >= 100.0:
+                size_str = f"{size_mb:.0f}M"
+            elif size_mb >= 1.0:
+                size_str = f"{size_mb:.1f}M"
+            else:
+                size_str = f"{max(1, size_bytes // 1024)}K"
+            stem = Path(m.get("name", rel)).name
+            if stem.lower().endswith(".disabled"):
+                stem = stem[:-9]
+            if stem.lower().endswith(".pak"):
+                stem = stem[:-4]
+
+            card = QFrame()
+            bg = "#171d2f" if enabled else "#121623"
+            bd = "#663242" if has_conf else ("#2c3a5c" if enabled else "#20263a")
+            card.setStyleSheet(
+                f"QFrame {{ background: {bg}; border: 1px solid {bd}; border-radius: 10px; }}"
+            )
+            vlay = QVBoxLayout(card)
+            vlay.setContentsMargins(9, 7, 9, 7)
+            vlay.setSpacing(4)
+
+            # Row 1: Toggle pill + Display Name + Badges + Icon Actions
+            r1 = QHBoxLayout()
+            r1.setSpacing(6)
+
+            btn_tog = QPushButton("● 启用" if enabled else "○ 停用")
+            btn_tog.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_tog.setFixedHeight(22)
+            if enabled:
+                btn_tog.setStyleSheet(
+                    "QPushButton { background: #173c2e; border: 1px solid #2ea674; color: #7ef7c2; "
+                    "border-radius: 11px; padding: 0px 8px; font-size: 11px; font-weight: 700; }"
+                    "QPushButton:hover { background: #1f4f3d; }"
+                )
+            else:
+                btn_tog.setStyleSheet(
+                    "QPushButton { background: #1e2334; border: 1px solid #39425e; color: #8c97b5; "
+                    "border-radius: 11px; padding: 0px 8px; font-size: 11px; font-weight: 600; }"
+                    "QPushButton:hover { border-color: #6b7ba6; color: #dce3f7; }"
+                )
+            btn_tog.clicked.connect(lambda _chk=False, entry=m: self._toggle_mod_entry(entry))
+            r1.addWidget(btn_tog, 0)
+
+            lbl_cat = QLabel(badge_txt)
+            lbl_cat.setStyleSheet(
+                f"background: {badge_bg}; color: {badge_fg}; border: none; "
+                "border-radius: 5px; padding: 1px 6px; font-size: 10px; font-weight: 600;"
+            )
+            r1.addWidget(lbl_cat, 0)
+
+            lbl_name = QLabel(stem)
+            lbl_name.setToolTip(rel)
+            name_col = "#f1f5ff" if enabled else "#7d88a8"
+            lbl_name.setStyleSheet(
+                f"color: {name_col}; border: none; background: transparent; font-size: 12px; font-weight: 700;"
+            )
+            lbl_name.setMinimumWidth(60)
+            r1.addWidget(lbl_name, 1)
+
+            lbl_sz = QLabel(size_str)
+            lbl_sz.setStyleSheet(
+                "color: #8895b8; border: none; background: transparent; font-size: 10px;"
+            )
+            r1.addWidget(lbl_sz, 0)
+
+            if has_conf:
+                lbl_cf = QLabel(f"⚠️{len(m['conflicts'])}")
+                lbl_cf.setToolTip("存在资产路径冲突，右键可查看详情")
+                lbl_cf.setStyleSheet(
+                    "background: #4a1e2a; color: #ff8e9e; border: none; "
+                    "border-radius: 5px; padding: 1px 5px; font-size: 10px; font-weight: 700;"
+                )
+                r1.addWidget(lbl_cf, 0)
+
+            icon_btn_css = (
+                "QPushButton { background: transparent; border: 1px solid transparent; color: #9aa7c9; "
+                "border-radius: 5px; padding: 1px 4px; font-size: 11px; }"
+                "QPushButton:hover { background: #263150; border-color: #3d4f7d; color: #ffffff; }"
+            )
+            for ico, tip, fn in [
+                ("✏️", "重命名", lambda _c=False, entry=m: self._rename_mod_entry(entry)),
+                ("📂", "在文件夹中定位", lambda _c=False, entry=m: self._reveal_mod_entry(entry)),
+                ("🗑️", "移入待移除", lambda _c=False, entry=m: self._delete_mod_entry(entry)),
+            ]:
+                ib = QPushButton(ico)
+                ib.setToolTip(tip)
+                ib.setFixedSize(22, 22)
+                ib.setCursor(Qt.CursorShape.PointingHandCursor)
+                ib.setStyleSheet(icon_btn_css)
+                ib.clicked.connect(fn)
+                r1.addWidget(ib, 0)
+
+            vlay.addLayout(r1)
+
+            # Row 2: Clean readable Chinese summary (no horizontal cutoff!)
+            summary = str(m.get("summary_zh", "") or "自定义 Mod 资源包")
+            lbl_desc = QLabel(summary)
+            lbl_desc.setWordWrap(True)
+            desc_col = "#a6b3d4" if enabled else "#626d8a"
+            lbl_desc.setStyleSheet(
+                f"color: {desc_col}; border: none; background: transparent; font-size: 11px;"
+            )
+            vlay.addWidget(lbl_desc)
+
+            it = QListWidgetItem()
+            it.setData(Qt.ItemDataRole.UserRole, (m["rel_path"], enabled))
+            it.setSizeHint(QSize(0, 68))
             self.mods_list.addItem(it)
+            self.mods_list.setItemWidget(it, card)
 
     def _on_toggle_mod_item(self, item: QListWidgetItem) -> None:
         rel_path, enabled = item.data(Qt.ItemDataRole.UserRole)
