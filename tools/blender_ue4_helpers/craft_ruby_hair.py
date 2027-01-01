@@ -227,6 +227,7 @@ def craft_ruby_hair(
     out_dir: Path,
     ponytail_gltf: Path | None = None,
     material_name: str = "MI_chr_chr0101_hair",
+    target_skel_gltf: Path | None = None,
 ) -> dict[str, Any]:
     import bpy  # type: ignore
     from mathutils import Euler, Vector  # type: ignore
@@ -367,22 +368,32 @@ def craft_ruby_hair(
             _project_ombre_uv(tail_obj, low_uv=0.06, high_uv=0.92)
             created_objs.append(tail_obj)
 
-    # Parent & weight kitbashed ponytail cleanly to base armature's head bone
-    head_bone_name = None
-    if arm_obj is not None:
-        for b in arm_obj.data.bones:
-            if "head" in b.name.lower() or "hair" in b.name.lower():
-                head_bone_name = b.name
-                if "head" in b.name.lower():
-                    break
-        if head_bone_name is None and arm_obj.data.bones:
-            head_bone_name = arm_obj.data.bones[0].name
+    # If a target idol's retail hair glTF is provided (e.g. chr0101), bind to THAT idol's exact retail Armature!
+    if target_skel_gltf and target_skel_gltf.exists():
+        before_sk = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(target_skel_gltf))
+        added_sk = [o for o in bpy.data.objects if o not in before_sk]
+        target_arms = [o for o in added_sk if o.type == "ARMATURE"]
+        for m_tmp in [o for o in added_sk if o.type == "MESH"]:
+            bpy.data.objects.remove(m_tmp, do_unlink=True)
+        if target_arms:
+            if arm_obj is not None:
+                bpy.data.objects.remove(arm_obj, do_unlink=True)
+            arm_obj = target_arms[0]
+            arm_obj.name = "Armature"  # UE4 strips root node literally named 'Armature' so Root_Head is true root!
 
-    for obj in created_objs:
-        obj.vertex_groups.clear()
-        if head_bone_name:
-            vg = obj.vertex_groups.new(name=head_bone_name)
-            vg.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
+    # Parent & weight entire merged hair cleanly to SO_Hair (or Root_Head) on target idol's exact retail skeleton
+    attach_bone_name = None
+    if arm_obj is not None:
+        for pref in ("SO_Hair", "Root_Head", "head"):
+            for b in arm_obj.data.bones:
+                if b.name.lower() == pref.lower():
+                    attach_bone_name = b.name
+                    break
+            if attach_bone_name:
+                break
+        if attach_bone_name is None and arm_obj.data.bones:
+            attach_bone_name = arm_obj.data.bones[0].name
 
     bpy.ops.object.select_all(action="DESELECT")
     base_obj.select_set(True)
@@ -394,6 +405,17 @@ def craft_ruby_hair(
 
     merged = bpy.context.view_layer.objects.active
     merged.name = "SK_chr_ruby_hair"
+    merged.vertex_groups.clear()
+    if attach_bone_name:
+        vg = merged.vertex_groups.new(name=attach_bone_name)
+        vg.add([v.index for v in merged.data.vertices], 1.0, "REPLACE")
+    for mod in list(merged.modifiers):
+        if mod.type == "ARMATURE":
+            merged.modifiers.remove(mod)
+    if arm_obj is not None:
+        merged.parent = arm_obj
+        amod = merged.modifiers.new(name="Armature", type="ARMATURE")
+        amod.object = arm_obj
 
     out_gltf = out_dir / "SK_chr_ruby_hair.gltf"
     out_fbx = out_dir / "SK_chr_ruby_hair.fbx"
@@ -403,6 +425,7 @@ def craft_ruby_hair(
     if arm_obj is not None:
         arm_obj.select_set(True)
 
+    # Export glTF 2.0 in meters for Studio OpenGL preview
     bpy.ops.export_scene.gltf(
         filepath=str(out_gltf),
         export_format="GLTF_SEPARATE",
@@ -411,10 +434,15 @@ def craft_ruby_hair(
         export_texcoords=True,
         export_materials="EXPORT",
     )
+
+    # Export FBX with apply_unit_scale=False so Blender's 0.23m coordinates stay exact 23cm in UE4!
     bpy.ops.export_scene.fbx(
         filepath=str(out_fbx),
         use_selection=True,
         object_types={"ARMATURE", "MESH"},
+        global_scale=1.0,
+        apply_unit_scale=False,
+        use_mesh_modifiers=False,
         add_leaf_bones=False,
         bake_anim=False,
         mesh_smooth_type="FACE",
@@ -435,6 +463,7 @@ if __name__ == "__main__":
     base_g = Path(args["base-gltf"])
     out_d = Path(args["out-dir"])
     pony_g = Path(args["ponytail-gltf"]) if args.get("ponytail-gltf") else None
+    skel_g = Path(args["target-skel-gltf"]) if args.get("target-skel-gltf") else None
     mat_n = args.get("mat-name", "MI_chr_chr0101_hair")
-    res = craft_ruby_hair(base_g, out_d, ponytail_gltf=pony_g, material_name=mat_n)
+    res = craft_ruby_hair(base_g, out_d, ponytail_gltf=pony_g, material_name=mat_n, target_skel_gltf=skel_g)
     print("[RUBY-HAIR]", json.dumps(res, ensure_ascii=False))

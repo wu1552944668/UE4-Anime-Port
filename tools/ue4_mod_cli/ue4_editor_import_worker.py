@@ -107,7 +107,27 @@ def _import_skeletal_mesh_fbx(entry):
 
     task = _make_base_task(fbx_path, dest_path, dest_name, opts)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    return [str(p) for p in task.get_editor_property("imported_object_paths")]
+    imported_paths = [str(p) for p in task.get_editor_property("imported_object_paths")]
+
+    # Assign exact retail Material asset path (e.g. /Game/Model/Character/Chr/chr0101/Material/MI_chr_chr0101_hair)
+    mat_overrides = entry.get("material_overrides") or []
+    if mat_overrides and imported_paths:
+        sm_obj = unreal.EditorAssetLibrary.load_asset(imported_paths[0])
+        if sm_obj and sm_obj.get_class().get_name() == "SkeletalMesh":
+            mat_factory = unreal.MaterialFactoryNew()
+            asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+            new_mats = list(sm_obj.get_editor_property("materials"))
+            for idx, mpath in enumerate(mat_overrides):
+                if not unreal.EditorAssetLibrary.does_asset_exist(mpath):
+                    pkg_dir = mpath.rsplit("/", 1)[0]
+                    mat_name = mpath.rsplit("/", 1)[1]
+                    asset_tools.create_asset(mat_name, pkg_dir, unreal.Material, mat_factory)
+                mat_obj = unreal.EditorAssetLibrary.load_asset(mpath)
+                if mat_obj and idx < len(new_mats):
+                    new_mats[idx].set_editor_property("material_interface", mat_obj)
+            sm_obj.set_editor_property("materials", new_mats)
+            unreal.EditorAssetLibrary.save_loaded_asset(sm_obj, only_if_is_dirty=False)
+    return imported_paths
 
 
 def _import_texture(entry):
