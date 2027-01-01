@@ -444,17 +444,43 @@ class SilentBackgroundGameSession:
         if self._read_ue4_state() != "s4u_menu":
             raise RuntimeError(f"Failed to enter s4u_menu (current state={self._read_ue4_state()})")
 
-        # 3. Inside S4U Menu, press [E] LIVE >> -> [E] START >> until live_stage spawns
-        time.sleep(4.5)
+        # 3. Inside S4U Menu, cleanly single-click [E] LIVE >> -> wait -> single-click [E] START >>
+        time.sleep(5.0)
         reached_live = False
         for _ in range(3):
-            self.send_commands(["dblclick 0.095 0.695", "wait 350", "key 0x45"])
-            time.sleep(3.5)
-            self.send_commands(["dblclick 0.090 0.860", "wait 350", "key 0x45"])
-            if self._wait_ue4_state("live_stage", timeout=30.0):
+            cur_st = self._read_ue4_state()
+            if cur_st == "live_stage":
                 reached_live = True
                 break
-            time.sleep(1.5)
+            if cur_st != "s4u_menu":
+                # Already left s4u_menu -> NOW LOADING into live_stage! Do NOT click or press Esc!
+                if self._wait_ue4_state("live_stage", timeout=45.0):
+                    reached_live = True
+                break
+            # Single clean click on cyan '[E] LIVE >>' circle (x=0.105, y=0.680)
+            self.send_commands(["click 0.105 0.680"])
+            time.sleep(3.5)
+            # Single clean click on '[E] START >>' (x=0.095, y=0.860)
+            self.send_commands(["click 0.095 0.860"])
+            # Wait up to 8s to see if s4u_menu disappears (NOW LOADING) or live_stage appears
+            t_wait = time.time() + 10.0
+            while time.time() < t_wait:
+                st_now = self._read_ue4_state()
+                if st_now == "live_stage":
+                    reached_live = True
+                    break
+                if st_now != "s4u_menu":
+                    # Entered NOW LOADING! Wait patiently for live_stage without sending any more keys!
+                    if self._wait_ue4_state("live_stage", timeout=45.0):
+                        reached_live = True
+                    break
+                time.sleep(0.3)
+            if reached_live or self._read_ue4_state() != "s4u_menu":
+                break
+            # Still on s4u_menu: retry cleanly with E -> wait -> E
+            self.send_commands(["key 0x45"])
+            time.sleep(3.5)
+            self.send_commands(["key 0x45"])
         if not reached_live:
             raise RuntimeError(f"Failed to enter live_stage (current state={self._read_ue4_state()})")
         time.sleep(2.5)
