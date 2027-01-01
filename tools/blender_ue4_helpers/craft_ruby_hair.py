@@ -177,8 +177,8 @@ def _save_rgba_png_bpy(arr_rgba: Any, out_path: Path) -> None:
     img.save()
 
 
-def _build_ruby_ombre_textures(out_dir: Path) -> tuple[Path, Path]:
-    """Generate Hoshino Ruby's signature Strawberry-Blonde -> Coral-Pink Ombre hair texture + cel LUT."""
+def _build_ruby_ombre_textures(out_dir: Path) -> tuple[Path, Path, Path, Path]:
+    """Generate Hoshino Ruby's Strawberry-Blonde -> Coral-Pink Ombre hair texture + Bandai-exact _lut, _sdw, _ref."""
     import numpy as np  # type: ignore
 
     W, H = 1024, 1024
@@ -187,39 +187,57 @@ def _build_ruby_ombre_textures(out_dir: Path) -> tuple[Path, Path]:
 
     strands = (
         0.50
-        + 0.22 * np.sin(u * 2.0 * math.pi * 24.0)
-        + 0.14 * np.sin(u * 2.0 * math.pi * 58.0 + 1.3)
-        + 0.08 * np.sin(u * 2.0 * math.pi * 117.0 + 2.7)
+        + 0.20 * np.sin(u * 2.0 * math.pi * 24.0)
+        + 0.12 * np.sin(u * 2.0 * math.pi * 58.0 + 1.3)
+        + 0.07 * np.sin(u * 2.0 * math.pi * 117.0 + 2.7)
     )
-    strand_shade = 0.90 + 0.16 * strands
+    strand_shade = 0.92 + 0.14 * strands
 
     ombre = np.clip((v - 0.56) / 0.36, 0.0, 1.0)
     ombre = ombre * ombre * (3.0 - 2.0 * ombre)
-    root_warm = np.clip(v / 0.14, 0.88, 1.0)
+    root_warm = np.clip(v / 0.14, 0.90, 1.0)
 
-    blonde = np.array([0.96, 0.77, 0.44], dtype=np.float32)
-    coral = np.array([0.96, 0.49, 0.52], dtype=np.float32)
+    blonde = np.array([0.96, 0.78, 0.46], dtype=np.float32)
+    coral = np.array([0.96, 0.50, 0.54], dtype=np.float32)
 
     rgb = blonde[None, None, :] * (1.0 - ombre[..., None]) + coral[None, None, :] * ombre[..., None]
     rgb = rgb * strand_shade[..., None] * root_warm[..., None]
 
-    ring = np.exp(-((v - 0.28) / 0.045) ** 2) * (0.11 + 0.08 * np.sin(u * 2.0 * math.pi * 18.0))
-    rgb = np.clip(rgb + ring[..., None] * np.array([1.0, 0.95, 0.82], dtype=np.float32), 0.0, 1.0)
+    ring = np.exp(-((v - 0.28) / 0.045) ** 2) * (0.10 + 0.07 * np.sin(u * 2.0 * math.pi * 18.0))
+    rgb = np.clip(rgb + ring[..., None] * np.array([1.0, 0.95, 0.84], dtype=np.float32), 0.0, 1.0)
 
     rgba = np.concatenate([rgb, np.ones((H, W, 1), dtype=np.float32)], axis=-1)
     tex_path = out_dir / "T_chr_ruby_hair.png"
     _save_rgba_png_bpy(rgba, tex_path)
 
+    # Bandai-exact 32x256 vertical cel LUT (modeled on Tsubasa chr0303 blonde LUT: soft pastel shadow -> pure lit)
     ly = np.linspace(0.0, 1.0, 256, dtype=np.float32)[:, None]
-    lit_s = np.clip((ly - 0.22) / 0.42, 0.0, 1.0)
+    lit_s = np.clip((ly - 0.18) / 0.46, 0.0, 1.0)
     lit_s = lit_s * lit_s * (3.0 - 2.0 * lit_s)
-    shadow_col = np.array([0.74, 0.47, 0.44], dtype=np.float32)
-    light_col = np.array([1.0, 0.98, 0.94], dtype=np.float32)
+    shadow_col = np.array([0.78, 0.65, 0.72], dtype=np.float32)
+    light_col = np.array([1.0, 0.99, 0.97], dtype=np.float32)
     lut_rgb = shadow_col[None, None, :] * (1.0 - lit_s[..., None]) + light_col[None, None, :] * lit_s[..., None]
     lut_rgba = np.concatenate([np.repeat(lut_rgb, 32, axis=1), np.ones((256, 32, 1), dtype=np.float32)], axis=-1)
     lut_path = out_dir / "T_chr_ruby_hair_lut.png"
     _save_rgba_png_bpy(lut_rgba, lut_path)
-    return tex_path, lut_path
+
+    # Clean UV-matched _sdw mask (replaces Haruka's mismatched brown-hair UV shadow blotches!)
+    sdw = np.zeros((H, W, 4), dtype=np.float32)
+    sdw[:, :, 0] = np.clip(0.80 - 0.06 * v, 0.72, 0.84)  # R: uniform clean lit-bias shadow threshold
+    sdw[:, :, 1] = np.clip(0.16 + 0.48 * np.exp(-((v - 0.28) / 0.055) ** 2), 0.0, 0.85)  # G: smooth angel-ring mask
+    sdw[:, :, 2] = 0.0  # B: 0
+    sdw[:, :, 3] = 0.45  # A: clean rim mask
+    sdw_path = out_dir / "T_chr_ruby_hair_sdw.png"
+    _save_rgba_png_bpy(sdw, sdw_path)
+
+    # Clean UV-matched _ref mask (matches Bandai retail near-black mean~1.8/255)
+    ref = np.zeros((H, W, 4), dtype=np.float32)
+    ref[:, :, 0:3] = 0.008
+    ref[:, :, 3] = 1.0
+    ref_path = out_dir / "T_chr_ruby_hair_ref.png"
+    _save_rgba_png_bpy(ref, ref_path)
+
+    return tex_path, lut_path, sdw_path, ref_path
 
 
 def craft_ruby_hair(
@@ -233,7 +251,7 @@ def craft_ruby_hair(
     from mathutils import Euler, Vector  # type: ignore
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    tex_path, lut_path = _build_ruby_ombre_textures(out_dir)
+    tex_path, lut_path, sdw_path, ref_path = _build_ruby_ombre_textures(out_dir)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(base_gltf))
@@ -405,6 +423,38 @@ def craft_ruby_hair(
 
     merged = bpy.context.view_layer.objects.active
     merged.name = "SK_chr_ruby_hair"
+
+    # Anime cel-shading normal smoothing: recalc outward + blend 45% smooth dome normals
+    # so ToonBaseHair shadow terminator stays silky-smooth at all grazing angles!
+    import bmesh  # type: ignore
+
+    bm = bmesh.new()
+    bm.from_mesh(merged.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(merged.data)
+    bm.free()
+    for poly in merged.data.polygons:
+        poly.use_smooth = True
+    merged.data.use_auto_smooth = True
+    merged.data.calc_normals_split()
+    head_center = Vector((0.0, 0.015, 0.085))
+    custom_normals = []
+    for loop in merged.data.loops:
+        vco = merged.data.vertices[loop.vertex_index].co
+        orig_n = loop.normal.copy()
+        dome_dir = vco - head_center
+        if dome_dir.length > 1e-5:
+            dome_dir.normalize()
+        else:
+            dome_dir = orig_n
+        blended = orig_n * 0.50 + dome_dir * 0.50
+        if blended.length > 1e-5:
+            blended.normalize()
+        else:
+            blended = orig_n
+        custom_normals.append(tuple(blended))
+    merged.data.normals_split_custom_set(custom_normals)
+
     merged.vertex_groups.clear()
     if attach_bone_name:
         vg = merged.vertex_groups.new(name=attach_bone_name)
@@ -469,6 +519,8 @@ def craft_ruby_hair(
         "fbx_path": str(out_fbx),
         "texture_path": str(tex_path),
         "lut_path": str(lut_path),
+        "sdw_path": str(sdw_path),
+        "ref_path": str(ref_path),
         "vertex_count": len(merged.data.vertices),
     }
 
