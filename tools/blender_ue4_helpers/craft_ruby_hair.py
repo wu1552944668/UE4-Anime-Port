@@ -197,36 +197,36 @@ def _build_ruby_ombre_textures(out_dir: Path) -> tuple[Path, Path, Path, Path]:
     ombre = ombre * ombre * (3.0 - 2.0 * ombre)
     root_warm = np.clip(v / 0.14, 0.90, 1.0)
 
-    blonde = np.array([0.96, 0.78, 0.46], dtype=np.float32)
-    coral = np.array([0.96, 0.50, 0.54], dtype=np.float32)
+    blonde = np.array([1.00, 0.92, 0.68], dtype=np.float32)  # Luminous pastel cream-gold (matches Miki brightness!)
+    coral = np.array([1.00, 0.68, 0.78], dtype=np.float32)   # Soft sakura-rose pink tips (Oshi no Ko Ruby!)
 
     rgb = blonde[None, None, :] * (1.0 - ombre[..., None]) + coral[None, None, :] * ombre[..., None]
-    rgb = rgb * strand_shade[..., None] * root_warm[..., None]
+    rgb = np.clip(rgb * strand_shade[..., None] * root_warm[..., None], 0.0, 1.0)
 
-    ring = np.exp(-((v - 0.28) / 0.045) ** 2) * (0.10 + 0.07 * np.sin(u * 2.0 * math.pi * 18.0))
-    rgb = np.clip(rgb + ring[..., None] * np.array([1.0, 0.95, 0.84], dtype=np.float32), 0.0, 1.0)
+    ring = np.exp(-((v - 0.28) / 0.045) ** 2) * (0.14 + 0.08 * np.sin(u * 2.0 * math.pi * 18.0))
+    rgb = np.clip(rgb + ring[..., None] * np.array([1.0, 0.98, 0.92], dtype=np.float32), 0.0, 1.0)
 
     rgba = np.concatenate([rgb, np.ones((H, W, 1), dtype=np.float32)], axis=-1)
     tex_path = out_dir / "T_chr_ruby_hair.png"
     _save_rgba_png_bpy(rgba, tex_path)
 
-    # Bandai-exact 32x256 vertical cel LUT (modeled on Tsubasa chr0303 blonde LUT: soft pastel shadow -> pure lit)
+    # Bandai-exact 32x256 vertical cel LUT: bright pastel rose-cream shadow -> pure luminous white
     ly = np.linspace(0.0, 1.0, 256, dtype=np.float32)[:, None]
-    lit_s = np.clip((ly - 0.18) / 0.46, 0.0, 1.0)
+    lit_s = np.clip((ly - 0.14) / 0.44, 0.0, 1.0)
     lit_s = lit_s * lit_s * (3.0 - 2.0 * lit_s)
-    shadow_col = np.array([0.78, 0.65, 0.72], dtype=np.float32)
-    light_col = np.array([1.0, 0.99, 0.97], dtype=np.float32)
+    shadow_col = np.array([0.90, 0.80, 0.86], dtype=np.float32)
+    light_col = np.array([1.0, 1.0, 0.99], dtype=np.float32)
     lut_rgb = shadow_col[None, None, :] * (1.0 - lit_s[..., None]) + light_col[None, None, :] * lit_s[..., None]
     lut_rgba = np.concatenate([np.repeat(lut_rgb, 32, axis=1), np.ones((256, 32, 1), dtype=np.float32)], axis=-1)
     lut_path = out_dir / "T_chr_ruby_hair_lut.png"
     _save_rgba_png_bpy(lut_rgba, lut_path)
 
-    # Clean UV-matched _sdw mask (replaces Haruka's mismatched brown-hair UV shadow blotches!)
+    # Clean UV-matched _sdw mask: high R (0.94) prevents Haruka's dark-brown shadow tint from muddying Ruby's blonde!
     sdw = np.zeros((H, W, 4), dtype=np.float32)
-    sdw[:, :, 0] = np.clip(0.80 - 0.06 * v, 0.72, 0.84)  # R: uniform clean lit-bias shadow threshold
-    sdw[:, :, 1] = np.clip(0.16 + 0.48 * np.exp(-((v - 0.28) / 0.055) ** 2), 0.0, 0.85)  # G: smooth angel-ring mask
-    sdw[:, :, 2] = 0.0  # B: 0
-    sdw[:, :, 3] = 0.45  # A: clean rim mask
+    sdw[:, :, 0] = np.clip(0.95 - 0.04 * v, 0.90, 0.96)
+    sdw[:, :, 1] = np.clip(0.22 + 0.56 * np.exp(-((v - 0.28) / 0.055) ** 2), 0.0, 0.90)
+    sdw[:, :, 2] = 0.0
+    sdw[:, :, 3] = 0.55
     sdw_path = out_dir / "T_chr_ruby_hair_sdw.png"
     _save_rgba_png_bpy(sdw, sdw_path)
 
@@ -454,6 +454,50 @@ def craft_ruby_hair(
             blended = orig_n
         custom_normals.append(tuple(blended))
     merged.data.normals_split_custom_set(custom_normals)
+
+    # Add Bandai Namco 2nd material section: inverted-hull anime outline (MI_chr_chr0101_hair_outline)
+    outline_mat_name = f"{material_name}_outline"
+    outline_mat = bpy.data.materials.new(name=outline_mat_name)
+    outline_mat.use_nodes = True
+    outline_bsdf = outline_mat.node_tree.nodes.get("Principled BSDF")
+    if outline_bsdf:
+        outline_bsdf.inputs["Base Color"].default_value = (0.18, 0.11, 0.10, 1.0)
+    merged.data.materials.append(outline_mat)
+
+    # Duplicate geometry inside bmesh for outline section (flipped winding, material_index=1)
+    bm_out = bmesh.new()
+    bm_out.from_mesh(merged.data)
+    orig_faces = list(bm_out.faces)
+    res_dup = bmesh.ops.duplicate(bm_out, geom=orig_faces)
+    dup_faces = [g for g in res_dup["geom"] if isinstance(g, bmesh.types.BMFace)]
+    for f in dup_faces:
+        f.material_index = 1
+        f.normal_flip()
+    bm_out.to_mesh(merged.data)
+    bm_out.free()
+    # Re-apply smooth dome normals to outer faces (slot 0) and keep smooth normals on outline hull (slot 1)
+    merged.data.calc_normals_split()
+    custom_normals2 = []
+    for poly in merged.data.polygons:
+        for li in poly.loop_indices:
+            loop = merged.data.loops[li]
+            vco = merged.data.vertices[loop.vertex_index].co
+            orig_n = loop.normal.copy()
+            dome_dir = vco - head_center
+            if dome_dir.length > 1e-5:
+                dome_dir.normalize()
+            else:
+                dome_dir = orig_n
+            if poly.material_index == 0:
+                blended = orig_n * 0.50 + dome_dir * 0.50
+            else:
+                blended = orig_n * 0.65 - dome_dir * 0.35
+            if blended.length > 1e-5:
+                blended.normalize()
+            else:
+                blended = orig_n
+            custom_normals2.append(tuple(blended))
+    merged.data.normals_split_custom_set(custom_normals2)
 
     merged.vertex_groups.clear()
     if attach_bone_name:
