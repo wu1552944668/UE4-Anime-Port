@@ -435,13 +435,28 @@ def craft_ruby_hair(
         export_materials="EXPORT",
     )
 
-    # Export FBX with apply_unit_scale=False so Blender's 0.23m coordinates stay exact 23cm in UE4!
+    # Convert scene to UE4 centimeters (0.01) and apply 100x scale to both Armature and Mesh
+    # so UE4 receives bone[0] Root_Head Scale3D=(1,1,1) AND centimeter bone offsets (no 100x runtime blowup!).
+    bpy.context.scene.unit_settings.system = "METRIC"
+    bpy.context.scene.unit_settings.scale_length = 0.01
+    bpy.ops.object.select_all(action="DESELECT")
+    if arm_obj is not None:
+        arm_obj.scale = (100.0, 100.0, 100.0)
+        arm_obj.select_set(True)
+        bpy.context.view_layer.objects.active = arm_obj
+    else:
+        merged.scale = (100.0, 100.0, 100.0)
+        bpy.context.view_layer.objects.active = merged
+    merged.select_set(True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+
+    # Export FBX in native UE4 centimeters with apply_unit_scale=True
     bpy.ops.export_scene.fbx(
         filepath=str(out_fbx),
         use_selection=True,
         object_types={"ARMATURE", "MESH"},
         global_scale=1.0,
-        apply_unit_scale=False,
+        apply_unit_scale=True,
         use_mesh_modifiers=False,
         add_leaf_bones=False,
         bake_anim=False,
