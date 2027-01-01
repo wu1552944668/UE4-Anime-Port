@@ -1,12 +1,7 @@
--- StarlitAutoCaptureMod: Pure-memory, ZERO-shell (no os.execute / no io.popen!) UE4SS mod
--- Provides deterministic TimeDilation (1x / 2x / 3x Slomo) for Route B fast 720p testing
--- and writes clean telemetry so Desktop Studio can verify UE4SS health without popping any cmd window.
---
--- Hotkeys:
---   F6 = 1.0x Normal Speed (for final HD/4K render)
---   F7 = 2.0x Fast Preview Speed
---   F8 = 3.0x Turbo Preview Speed
---   F9 = Dump current map / camera / time-dilation status to runs/route_b_status.txt
+-- StarlitAutoCaptureMod: Pure-memory, ZERO-shell, crash-safe UE4SS controller for Route B
+-- 1. Safe in-engine resolution switch (1280x720 Windowed / 1920x1080 Windowed / Fullscreen HD)
+--    via UGameUserSettings (never touches GraphicSetting.sav and never tears down LEVEL_Root!)
+-- 2. Deterministic TimeDilation (1x / 2x / 3x Slomo via F6 / F7 / F8 or Studio command file)
 
 local READY_PATH  = "E:\\agent\\UE4-Anime-Port\\runs\\route_b_ready.txt"
 local CMD_PATH    = "E:\\agent\\UE4-Anime-Port\\runs\\route_b_cmd.txt"
@@ -14,13 +9,14 @@ local STATUS_PATH = "E:\\agent\\UE4-Anime-Port\\runs\\route_b_status.txt"
 
 local CURRENT_SPEED = 1.0
 local LAST_CMD_CONTENT = ""
+local TARGET_RES_W = 0
+local TARGET_RES_H = 0
+local TARGET_FS_MODE = -1
+local APPLIED_RES_COUNT = 0
 
 local function write_text(path, text)
     local f = io.open(path, "wb")
-    if f then
-        f:write(text)
-        f:close()
-    end
+    if f then f:write(text); f:close() end
 end
 
 local function read_text(path)
@@ -31,81 +27,73 @@ local function read_text(path)
     return data
 end
 
-local function set_world_speed(speed)
-    if speed < 0.25 then speed = 0.25 end
-    if speed > 4.0 then speed = 4.0 end
-    CURRENT_SPEED = speed
-    local ws = FindFirstOf("WorldSettings")
-    if ws and ws:IsValid() then
-        pcall(function()
-            ws.TimeDilation = speed
-        end)
-    end
-    write_text(STATUS_PATH, string.format("speed=%.2f\ntimestamp=%d\n", CURRENT_SPEED, os.time()))
+local function apply_resolution()
+    pcall(function()
+        local engine = FindFirstOf("GameEngine")
+        local gus = engine and engine:IsValid() and engine.GameUserSettings or FindFirstOf("GameUserSettings")
+        if gus and gus:IsValid() then
+            if TARGET_FS_MODE >= 0 then
+                gus:SetFullscreenMode(TARGET_FS_MODE)
+            end
+            if TARGET_RES_W > 0 and TARGET_RES_H > 0 then
+                gus:SetScreenResolution({ X = TARGET_RES_W, Y = TARGET_RES_H })
+            end
+            gus:ApplyResolutionSettings(false)
+        end
+    end)
 end
 
-local function dump_status()
-    local lines = {
-        string.format("speed=%.2f", CURRENT_SPEED),
-        string.format("timestamp=%d", os.time()),
-    }
+local function parse_cmd(raw)
+    if not raw or raw == "" then return end
+    local rw, rh = raw:match("res=(%d+)x(%d+)")
+    if rw and rh then
+        TARGET_RES_W = tonumber(rw) or 0
+        TARGET_RES_H = tonumber(rh) or 0
+        APPLIED_RES_COUNT = 0
+    elseif raw:find("res720=1") then
+        TARGET_RES_W, TARGET_RES_H, TARGET_FS_MODE = 1280, 720, 2
+        APPLIED_RES_COUNT = 0
+    end
+    local fsm = raw:match("fsmode=(%d+)")
+    if fsm then
+        TARGET_FS_MODE = tonumber(fsm) or -1
+        APPLIED_RES_COUNT = 0
+    end
+    local spd = raw:match("speed=([%d%.]+)")
+    if spd and tonumber(spd) then
+        CURRENT_SPEED = math.max(0.25, math.min(4.0, tonumber(spd)))
+        write_text(STATUS_PATH, string.format("speed=%.2f\ntimestamp=%d\n", CURRENT_SPEED, os.time()))
+    end
+end
+
+local function step_tick()
+    if (TARGET_RES_W > 0 or TARGET_FS_MODE >= 0) and APPLIED_RES_COUNT < 16 then
+        apply_resolution()
+        APPLIED_RES_COUNT = APPLIED_RES_COUNT + 1
+    end
+
     local ws = FindFirstOf("WorldSettings")
     if ws and ws:IsValid() then
         local ok, td = pcall(function() return ws.TimeDilation end)
-        table.insert(lines, "world_settings=" .. tostring(ws:GetFullName()))
-        table.insert(lines, "actual_time_dilation=" .. tostring(ok and td or "err"))
-    else
-        table.insert(lines, "world_settings=none")
+        if ok and td and math.abs(td - CURRENT_SPEED) > 0.05 then
+            pcall(function() ws.TimeDilation = CURRENT_SPEED end)
+        end
     end
-    local pc = FindFirstOf("PlayerController")
-    if pc and pc:IsValid() and pc.PlayerCameraManager and pc.PlayerCameraManager:IsValid() then
-        local pcm = pc.PlayerCameraManager
-        local loc = pcm:GetCameraLocation()
-        local rot = pcm:GetCameraRotation()
-        local fov = pcm:GetFOVAngle()
-        table.insert(lines, string.format("cam_loc=%.1f,%.1f,%.1f", loc.X, loc.Y, loc.Z))
-        table.insert(lines, string.format("cam_rot=%.1f,%.1f,%.1f", rot.Pitch, rot.Yaw, rot.Roll))
-        table.insert(lines, string.format("cam_fov=%.1f", fov))
-    end
-    write_text(STATUS_PATH, table.concat(lines, "\n") .. "\n")
 end
 
--- Mark UE4SS cleanly booted (pure Lua file write, zero cmd.exe!)
+parse_cmd(read_text(CMD_PATH))
 write_text(READY_PATH, string.format("ready=1\ntimestamp=%d\n", os.time()))
 
--- Hotkeys
-RegisterKeyBind(Key.F6, function() ExecuteInGameThread(function() set_world_speed(1.0) end) end)
-RegisterKeyBind(Key.F7, function() ExecuteInGameThread(function() set_world_speed(2.0) end) end)
-RegisterKeyBind(Key.F8, function() ExecuteInGameThread(function() set_world_speed(3.0) end) end)
-RegisterKeyBind(Key.F9, function() ExecuteInGameThread(dump_status) end)
+RegisterKeyBind(Key.F6, function() CURRENT_SPEED = 1.0 end)
+RegisterKeyBind(Key.F7, function() CURRENT_SPEED = 2.0 end)
+RegisterKeyBind(Key.F8, function() CURRENT_SPEED = 3.0 end)
 
--- Poll single small command file (pure io.open, ZERO shell spawning!)
 LoopAsync(500, function()
     local raw = read_text(CMD_PATH)
     if raw and raw ~= "" and raw ~= LAST_CMD_CONTENT then
         LAST_CMD_CONTENT = raw
-        local spd = raw:match("speed=([%d%.]+)")
-        if spd then
-            local num = tonumber(spd)
-            if num then
-                ExecuteInGameThread(function() set_world_speed(num) end)
-            end
-        end
-        if raw:find("dump=1") then
-            ExecuteInGameThread(dump_status)
-        end
+        parse_cmd(raw)
     end
-    -- Re-apply desired speed if level transition reset WorldSettings.TimeDilation
-    if CURRENT_SPEED ~= 1.0 then
-        ExecuteInGameThread(function()
-            local ws = FindFirstOf("WorldSettings")
-            if ws and ws:IsValid() then
-                local ok, td = pcall(function() return ws.TimeDilation end)
-                if ok and td and math.abs(td - CURRENT_SPEED) > 0.05 then
-                    ws.TimeDilation = CURRENT_SPEED
-                end
-            end
-        end)
-    end
+    ExecuteInGameThread(step_tick)
     return false
 end)

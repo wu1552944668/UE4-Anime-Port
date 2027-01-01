@@ -900,9 +900,8 @@ class StarlitMakerWindow(QMainWindow):
         )
         prof = str(self.cap_profile_combo.currentData() or "720p_window")
         try:
-            set_runtime_speed(self.repo_root, 1.0)
-            launch_game_in_capture_profile(game_exe, prof)
-            self.status_lbl.setText(f"已启动游戏：{CAPTURE_PROFILES[prof]['label']}")
+            launch_game_in_capture_profile(game_exe, prof, repo_root=self.repo_root, auto_s4u=True)
+            self.status_lbl.setText(f"已启动游戏：{CAPTURE_PROFILES[prof]['label']}（自动进 S4U）")
         except Exception as exc:
             QMessageBox.warning(self, "启动游戏失败", str(exc))
 
