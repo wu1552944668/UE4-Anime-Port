@@ -21,26 +21,26 @@ from typing import Any
 
 SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "diagonal_low_fixed": {
-        "label": "📐 斜角低仰拍固定机位 (参考 01/02 · 防钻地)",
-        "desc": "复刻 01/02：FOLLOW CAM3 原生 Roll=-52°（左上→右下对角线）+ Pitch -22° + 全身距 310 + 防钻地偏移",
+        "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 绝对防钻地)",
+        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=-48° + Pitch -18° + 距235 + TargetOffsetZ=+18（数学保证高于地板+31cm零遮挡）",
         "fixed": True,
         "use_low_height_table": True,
-        "distance": 310.0,
-        "pitch_front": -22.0,
-        "pitch_bottom": -22.0,
-        "pitch_top": -22.0,
-        "pitch_side": -22.0,
-        "yaw_fixed": 20.0,
-        "yaw_side": 20.0,
-        "yaw_orbit": 20.0,
+        "distance": 235.0,
+        "pitch_front": -18.0,
+        "pitch_bottom": -18.0,
+        "pitch_top": -18.0,
+        "pitch_side": -18.0,
+        "yaw_fixed": 18.0,
+        "yaw_side": 42.0,
+        "yaw_orbit": 135.0,
         "focal_up": 0.56,
-        "focal_mid": 0.34,
+        "focal_mid": 0.36,
         "focal_long": 0.16,
         "aperture": 100.0,
         "interp_time": 999.0,
         "random_time": 999.0,
-        "roll_deg": -52.0,
-        "target_offset_z": 5.0,
+        "roll_deg": -48.0,
+        "target_offset_z": 18.0,
     },
     "stage_fixed_wide": {
         "label": "🎯 舞台全景固定机位",
@@ -81,19 +81,20 @@ SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
         "roll_deg": 0.0,
     },
     "orbit_side_auto": {
-        "label": "🔄 大幅度环绕侧拍切镜",
-        "desc": "大幅扩展左右偏航 ±55°~±110° · 侧颜/3/4背影/摇臂大环绕自动切换",
-        "distance": 420.0,
-        "pitch_front": -8.0,
+        "label": "🔄 上/下/左/后 全方位防钻地自动切镜",
+        "desc": "融合参考图 上(+42°俯拍) / 下(-18°正仰) / 左(±42°侧仰) / 后(180°背仰)，全员高于地板零遮挡",
+        "use_low_height_table": True,
+        "distance": 225.0,
+        "pitch_front": -18.0,
         "pitch_bottom": -18.0,
-        "pitch_top": 12.0,
-        "pitch_side": -10.0,
-        "yaw_side": 62.0,
-        "yaw_orbit": 105.0,
-        "focal_up": 0.34,
-        "focal_mid": 0.22,
-        "focal_long": 0.12,
-        "aperture": 2.4,
+        "pitch_top": 42.0,
+        "pitch_side": -18.0,
+        "yaw_side": 42.0,
+        "yaw_orbit": 135.0,
+        "focal_up": 0.58,
+        "focal_mid": 0.36,
+        "focal_long": 0.16,
+        "aperture": 100.0,
         "interp_time": 5.5,
         "random_time": 3.5,
         "roll_deg": 0.0,
@@ -371,7 +372,7 @@ def patch_live_camera_uexp(
                     if pname == "FrontAngle":
                         np_, ny_ = st["pitch_front"] + pitch_bias, 0.0
                     elif pname == "BottomAngle":
-                        np_, ny_ = st["pitch_bottom"] + pitch_bias, 0.0
+                        np_, ny_ = st["pitch_bottom"] + pitch_bias, 180.0
                     elif pname == "TopAngle":
                         np_, ny_ = st["pitch_top"] + pitch_bias, 0.0
                     elif pname == "RightAngle":
@@ -383,86 +384,86 @@ def patch_live_camera_uexp(
 
         elif sec in ("TrackConfig", "UpBackConfig", "PanConfig", "TargetInterpConfig", "AllPanConfig", "PendulumConfig"):
             st = st_follow
-            # FOLLOW slot 1 (Track), slot 2 (UpBack/Pan), slot 3 (Pendulum) get clean non-clipping framing;
-            # FOLLOW slot 4 (TargetInterp/AllPan) carries the flagship diagonal_low_fixed (01/02) angle!
-            is_slot4 = sec in ("TargetInterpConfig", "AllPanConfig")
+            # FOLLOW CAM 1 (Track): 下.png 正前低仰拍追焦 (above floor!)
+            # FOLLOW CAM 2 (UpBack/Pan): 左.png + 后2.png 侧/后低仰拍 (Roll=0, above floor!)
+            # FOLLOW CAM 3 (TargetInterp): 斜.png / 01 / 02 斜角低仰拍固定主槽 (Roll=-48, above floor!)
+            # FOLLOW CAM 4 (AllPan/Pendulum): 上.png (+38°俯拍) + 后.png 防钻地
+            is_cam3 = sec == "TargetInterpConfig"
             if pkind == "float":
                 nv = None
                 if pname == "Distance":
                     if sec == "TrackConfig":
-                        base_d = 320.0
+                        base_d = 225.0
                     elif sec == "PendulumConfig":
-                        base_d = 480.0
+                        base_d = 360.0
                     elif sec == "PanConfig":
-                        base_d = 240.0
+                        base_d = 205.0
                     elif sec == "AllPanConfig":
-                        base_d = 380.0
+                        base_d = 240.0
                     else:
                         base_d = st["distance"]
                     nv = max(180.0, base_d * dist_mult)
                 elif pname == "UpDistance":
-                    nv = max(90.0, 110.0 * dist_mult)
+                    nv = max(90.0, 100.0 * dist_mult)
                 elif pname == "BackDistance":
-                    nv = max(200.0, 240.0 * dist_mult)
+                    nv = max(180.0, 210.0 * dist_mult)
                 elif pname == "InterpTime":
                     if sec == "TargetInterpConfig":
                         nv = 6.0 if st.get("fixed") else 0.35
                     elif sec == "PendulumConfig":
                         nv = 5.0
                     else:
-                        nv = 6.0 if not st.get("fixed") else 8.0
+                        nv = 6.0
                 elif pname in roll_names:
-                    if is_slot4:
-                        nv = st["roll_deg"]
-                    elif sec in ("UpBackConfig", "PanConfig"):
-                        # Subtle dynamic tilt (+18 -> -12) on FOLLOW slot 2 so it looks lively without spinning
-                        nv = 18.0 if "Begin" in pname else -12.0
-                    else:
-                        nv = 0.0
+                    nv = st["roll_deg"] if is_cam3 else 0.0
                 elif pname == "Aperture":
                     nv = aperture_override if aperture_override > 0 else st["aperture"]
                 elif pname == "UpFocalLengthRate":
-                    nv = 0.62 if sec == "TrackConfig" else st["focal_up"]
+                    nv = 0.56 if sec == "TrackConfig" else st["focal_up"]
                 elif pname == "MiddleFocalLengthRate":
-                    nv = 0.28 if sec == "TrackConfig" else st["focal_mid"]
+                    nv = 0.34 if sec == "TrackConfig" else st["focal_mid"]
                 elif pname in ("BeginZoom", "EndZoom"):
-                    nv = 0.22
-                elif pname in ("BeginZoomRate", "EndZoomRate"):
                     nv = 0.24
+                elif pname in ("BeginZoomRate", "EndZoomRate"):
+                    nv = 0.26
                 elif pname == "RotateRightYaw":
-                    nv = -25.0
+                    nv = -35.0
                 elif pname == "RotateLeftYaw":
-                    nv = 25.0
+                    nv = 35.0
                 elif pname == "RotateTopPitch":
-                    nv = 8.0 + pitch_bias
+                    nv = 38.0 + pitch_bias
                 elif pname == "RotateBottomPitch":
-                    nv = -10.0 + pitch_bias
+                    nv = -12.0 + pitch_bias
                 if nv is not None:
                     struct.pack_into("<f", buf, off, float(nv))
                     patched_floats += 1
             elif pkind == "Rotator":
                 p, y, r = val
-                np_, ny_, nr_ = p, y, (st["roll_deg"] if is_slot4 else 0.0)
-                if is_slot4 and st.get("fixed"):
+                np_, ny_, nr_ = p, y, (st["roll_deg"] if is_cam3 else 0.0)
+                if is_cam3 and st.get("fixed"):
+                    np_ = st["pitch_front"] + pitch_bias
+                    ny_ = float(st.get("yaw_fixed", 18.0))
+                elif sec in ("UpBackConfig", "PanConfig"):
+                    # 左.png / 后2.png: clean floor-safe side & rear-quarter low angles (Roll=0)
+                    if pname == "RotateRight":
+                        np_, ny_ = -18.0 + pitch_bias, -42.0
+                    elif pname == "RotateLeft":
+                        np_, ny_ = -18.0 + pitch_bias, 42.0
+                    elif pname == "MoveRotateInRight":
+                        np_, ny_ = -17.0 + pitch_bias, -135.0
+                    elif pname == "MoveRotateInLeft":
+                        np_, ny_ = -17.0 + pitch_bias, 135.0
+                    elif pname == "OffsetRotateInRight":
+                        np_, ny_ = -8.0 + pitch_bias, 25.0
+                    elif pname == "OffsetRotateInLeft":
+                        np_, ny_ = -8.0 + pitch_bias, -25.0
+                elif sec == "AllPanConfig":
                     if pname in ("OffsetRotateInRight", "OffsetRotateInLeft"):
                         np_, ny_, nr_ = -14.0 + pitch_bias, 0.0, 0.0
-                    else:
-                        np_ = st["pitch_front"] + pitch_bias
-                        ny_ = float(st.get("yaw_fixed", 22.0))
-                elif sec in ("UpBackConfig", "PanConfig"):
-                    # Clean, above-floor dynamic angles for FOLLOW slot 2
-                    if pname == "RotateRight":
-                        np_, ny_ = -14.0 + pitch_bias, -38.0
-                    elif pname == "RotateLeft":
-                        np_, ny_ = -14.0 + pitch_bias, 38.0
                     elif pname == "MoveRotateInRight":
-                        np_, ny_ = -12.0 + pitch_bias, -55.0
+                        np_, ny_, nr_ = -15.0 + pitch_bias, -145.0, 0.0
                     elif pname == "MoveRotateInLeft":
-                        np_, ny_ = -12.0 + pitch_bias, 55.0
-                    elif pname == "OffsetRotateInRight":
-                        np_, ny_ = -6.0 + pitch_bias, 25.0
-                    elif pname == "OffsetRotateInLeft":
-                        np_, ny_ = -6.0 + pitch_bias, -25.0
+                        np_, ny_, nr_ = -15.0 + pitch_bias, 145.0, 0.0
                 else:
                     if pname == "RotateRight":
                         np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_side"]
@@ -479,12 +480,11 @@ def patch_live_camera_uexp(
                 struct.pack_into("<3f", buf, off, float(np_), float(ny_), float(nr_))
                 patched_rotators += 1
             elif pkind == "Vector" and sec == "TargetInterpConfig":
-                # Raise TargetInterp offsets from retail -110 (underground!) to +15 so low-angle NEVER clips floor!
                 if pname in (
                     "BeginTargetOffsetTop", "EndTargetOffsetTop",
                     "BeginTargetOffsetBottom", "EndTargetOffsetBottom",
                 ):
-                    tz = float(st.get("target_offset_z", 15.0))
+                    tz = float(st.get("target_offset_z", 18.0))
                     struct.pack_into("<3f", buf, off, 0.0, 0.0, tz)
                     patched_rotators += 1
 
