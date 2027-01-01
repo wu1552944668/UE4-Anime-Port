@@ -1,12 +1,15 @@
-"""Dedicated Silent Background Capture Launcher for Starlit Season.
+"""Dedicated Silent Background Capture & Direct DX11 Offline Render Engine for Starlit Season.
 
-Launches `StarlitSeason-Win64-Shipping.exe` in a dedicated recording session with
+Launches `StarlitSeason-Win64-Shipping.exe` in a dedicated session with
 `starlit_bg_capture_hook.dll` injected BEFORE the main thread starts (`CREATE_SUSPENDED`):
   - ZERO physical mouse trap (`ClipCursor` / `SetCursorPos` / `SetCapture` hooked)
   - ZERO foreground focus steal (`SetForegroundWindow` / `ShowWindow` -> `SW_SHOWNOACTIVATE`)
-  - ZERO unfocused `PAUSE` menu (spoofs foreground/focus + swallows `WM_KILLFOCUS` / `WM_ACTIVATE(WA_INACTIVE)`)
-  - ZERO physical keyboard/mouse interference (all navigation via virtual messages inside the game process)
-  - Normal gameplay (`🚀 实机`) NEVER injects this DLL.
+  - ZERO unfocused `PAUSE` menu (spoofs foreground/focus/WindowFromPoint + swallows focus-loss)
+  - ZERO physical keyboard/mouse interference (all navigation via virtual messages)
+  - DIRECT DX11 GPU FRAME DUMPER (Scheme A): hooks `IDXGISwapChain::Present` and pairs with
+    UE4's `-UseFixedTimeStep -FPS=60` + `SyncInterval=0` to dump pure borderless GPU backbuffer
+    frames straight into `ffmpeg` over a Win32 Named Pipe (zero window borders, zero dropped
+    frames, 1.0x exact cloth/hair physics, faster-than-realtime on fast GPUs!).
 """
 
 from __future__ import annotations
@@ -15,8 +18,10 @@ import argparse
 import ctypes
 from ctypes import wintypes
 import os
+import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -24,6 +29,7 @@ from typing import Any
 from tools.ue4_mod_cli.video_capture import (
     CAPTURE_PROFILES,
     capture_game_clip,
+    find_ffmpeg_exe,
     find_starlit_window_title,
     write_runtime_command,
 )
@@ -35,9 +41,17 @@ MEM_COMMIT = 0x1000
 MEM_RESERVE = 0x2000
 MEM_RELEASE = 0x8000
 PAGE_READWRITE = 0x04
-INFINITE = 0xFFFFFFFF
 STARTF_USESHOWWINDOW = 0x00000001
 SW_SHOWNOACTIVATE = 4
+
+PIPE_ACCESS_INBOUND = 0x00000001
+PIPE_TYPE_BYTE = 0x00000000
+PIPE_READMODE_BYTE = 0x00000000
+PIPE_WAIT = 0x00000000
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+ERROR_PIPE_CONNECTED = 535
+
+STF1_MAGIC = 0x53544631
 
 
 class STARTUPINFOW(ctypes.Structure):
@@ -142,6 +156,33 @@ def _setup_kernel32() -> ctypes.WinDLL:
 
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.CloseHandle.restype = wintypes.BOOL
+
+    k32.CreateNamedPipeW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    ]
+    k32.CreateNamedPipeW.restype = wintypes.HANDLE
+
+    k32.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    k32.ConnectNamedPipe.restype = wintypes.BOOL
+
+    k32.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
+    k32.DisconnectNamedPipe.restype = wintypes.BOOL
+
+    k32.ReadFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_void_p,
+    ]
+    k32.ReadFile.restype = wintypes.BOOL
     return k32
 
 
@@ -164,18 +205,48 @@ def _build_unicode_env_block(env_map: dict[str, str]) -> ctypes.Array[ctypes.c_w
     return ctypes.create_unicode_buffer(joined)
 
 
+def _read_exact_pipe(k32: ctypes.WinDLL, h_pipe: int, size: int) -> bytes | None:
+    buf = bytearray(size)
+    mv = memoryview(buf)
+    got = 0
+    read_n = wintypes.DWORD(0)
+    while got < size:
+        chunk_sz = size - got
+        c_ptr = (ctypes.c_char * chunk_sz).from_buffer(mv[got : got + chunk_sz])
+        ok = k32.ReadFile(h_pipe, c_ptr, chunk_sz, ctypes.byref(read_n), None)
+        if not ok or read_n.value == 0:
+            return None
+        got += read_n.value
+    return bytes(buf)
+
+
+def _probe_h264_encoder(ff: Path) -> tuple[str, list[str]]:
+    probe = subprocess.run(
+        [str(ff), "-hide_banner", "-f", "lavfi", "-i", "color=c=black:s=128x128:d=0.1", "-c:v", "h264_nvenc", "-f", "null", "-"],
+        capture_output=True,
+        timeout=10,
+    )
+    if probe.returncode == 0:
+        return "h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "fast", "-b:v", "16M"]
+    return "h264_mf", ["-c:v", "h264_mf", "-b:v", "16M"]
+
+
 class SilentBackgroundGameSession:
-    """Manages a single dedicated background-capture game instance with guaranteed cleanup."""
+    """Manages a single dedicated background-capture / DX11-direct-render game instance."""
 
     def __init__(
         self,
         repo_root: Path,
         game_exe: Path,
         profile_key: str = "720p_window",
+        use_fixed_timestep: bool = True,
+        target_fps: int = 60,
     ) -> None:
         self.repo_root = repo_root
         self.game_exe = game_exe
         self.profile_key = profile_key
+        self.use_fixed_timestep = use_fixed_timestep
+        self.target_fps = max(24, min(120, int(target_fps)))
         self.runs_dir = repo_root / "runs"
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.cmd_file = self.runs_dir / "bg_input_cmd.txt"
@@ -191,7 +262,6 @@ class SilentBackgroundGameSession:
             raise FileNotFoundError(f"Game executable not found: {self.game_exe}")
         dll_path = ensure_hook_dll_built(self.repo_root)
 
-        # Clean stale IPC files
         for f in (self.cmd_file, self.ack_file, self.log_file):
             if f.exists():
                 try:
@@ -208,7 +278,10 @@ class SilentBackgroundGameSession:
             auto_s4u=False,
         )
 
-        cmdline = f'"{self.game_exe}" ' + " ".join(prof["args"])
+        extra_args = list(prof["args"])
+        if self.use_fixed_timestep:
+            extra_args.extend(["-dx11", "-UseFixedTimeStep", f"-FPS={self.target_fps}"])
+        cmdline = f'"{self.game_exe}" ' + " ".join(extra_args)
         cmd_buf = ctypes.create_unicode_buffer(cmdline)
 
         child_env = dict(os.environ)
@@ -242,7 +315,6 @@ class SilentBackgroundGameSession:
         self.pid = int(pi.dwProcessId)
 
         try:
-            # Inject starlit_bg_capture_hook.dll while main thread is suspended
             dll_bytes = (str(dll_path) + "\0").encode("utf-16le")
             remote_mem = self._k32.VirtualAllocEx(
                 pi.hProcess, None, len(dll_bytes), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE
@@ -275,7 +347,6 @@ class SilentBackgroundGameSession:
             self._k32.CloseHandle(h_rem)
             self._k32.VirtualFreeEx(pi.hProcess, remote_mem, 0, MEM_RELEASE)
 
-            # Resume main game thread (now fully hooked!)
             self._k32.ResumeThread(pi.hThread)
             self._k32.CloseHandle(pi.hThread)
             return self.pid
@@ -321,28 +392,191 @@ class SilentBackgroundGameSession:
         """Navigate Title -> TOP MENU -> STAGE FOR YOU! -> LIVE -> START -> (Space hide HUD)
         with ZERO physical mouse movement and ZERO window focus steal.
         """
-        # Wait for Unreal title screen logos to settle
-        time.sleep(16.0)
-        # 1. Title Screen: click center
+        time.sleep(17.0)
         self.send_commands(["push_back", "click 0.50 0.55"])
-        time.sleep(4.5)
+        time.sleep(5.5)
 
-        # 2. TOP MENU: exact client-area center of 'STAGE FOR YOU!' (rx=0.27, ry=0.450)
-        self.send_commands(["dblclick 0.27 0.450"])
+        self.send_commands(["dblclick 0.27 0.460"])
         time.sleep(9.0)
 
-        # 3. S4U Menu -> '[E] LIVE >>' (click cyan circle + E key)
         self.send_commands(["dblclick 0.095 0.695", "wait 250", "key 0x45"])
-        time.sleep(3.2)
+        time.sleep(3.5)
 
-        # 4. LIVE Confirm -> '[E] START >>' (click bottom-left + E key)
         self.send_commands(["dblclick 0.090 0.860", "wait 250", "key 0x45"])
         time.sleep(14.0)
 
         if hide_hud:
-            # Press Space (0x20) inside Live to toggle Guide HUD OFF for clean MV output!
             self.send_commands(["key 0x20"])
             time.sleep(0.8)
+
+    def render_direct_dx11_clip(
+        self,
+        live_duration_sec: float = 15.0,
+        tag: str = "dx11_direct",
+        unlock_vsync: bool = True,
+        ffmpeg_exe: Path | None = None,
+    ) -> dict[str, Any]:
+        """Direct in-engine DX11 GPU backbuffer dump -> ffmpeg MP4 (zero WGC, zero borders)."""
+        ff = ffmpeg_exe or find_ffmpeg_exe()
+        if not ff or not ff.exists():
+            raise FileNotFoundError("未找到 ffmpeg.exe，请确认已安装 ffmpeg。")
+
+        fps = self.target_fps
+        target_frames = max(60, int(round(float(live_duration_sec) * fps)))
+        out_dir = self.repo_root / "runs" / "preview_clips"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        safe_tag = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in tag) or "direct"
+        out_mp4 = out_dir / f"{ts}_{safe_tag}_{fps}fps_direct.mp4"
+
+        encoder_used, enc_args = _probe_h264_encoder(ff)
+        pipe_name = rf"\\.\pipe\starlit_dx11_{os.getpid()}_{int(time.time() * 1000) % 100000}"
+
+        h_pipe = self._k32.CreateNamedPipeW(
+            pipe_name,
+            PIPE_ACCESS_INBOUND,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            1,
+            8 * 1024 * 1024,
+            8 * 1024 * 1024,
+            0,
+            None,
+        )
+        if h_pipe == INVALID_HANDLE_VALUE:
+            raise OSError(f"CreateNamedPipeW failed: winerr={ctypes.get_last_error()}")
+
+        state: dict[str, Any] = {"frames": 0, "wh": (0, 0), "fmt": 0, "err": ""}
+        ff_proc_holder: list[subprocess.Popen[bytes] | None] = [None]
+        t_start = 0.0
+
+        def _pipe_reader() -> None:
+            nonlocal t_start
+            try:
+                connected = self._k32.ConnectNamedPipe(h_pipe, None)
+                if not connected and ctypes.get_last_error() != ERROR_PIPE_CONNECTED:
+                    state["err"] = f"ConnectNamedPipe failed: {ctypes.get_last_error()}"
+                    return
+
+                hdr = _read_exact_pipe(self._k32, h_pipe, 16)
+                if not hdr:
+                    state["err"] = "Pipe closed before receiving STF1 header"
+                    return
+                magic, w, h, dxgi_fmt = struct.unpack("<IIII", hdr)
+                if magic != STF1_MAGIC or w < 64 or h < 64:
+                    state["err"] = f"Invalid STF1 header: magic=0x{magic:08X} {w}x{h} fmt={dxgi_fmt}"
+                    return
+
+                state["wh"] = (w, h)
+                state["fmt"] = dxgi_fmt
+                is_10bit = dxgi_fmt == 24  # DXGI_FORMAT_R10G10B10A2_UNORM
+                if dxgi_fmt in (87, 91):
+                    in_pix_fmt = "bgra"
+                elif is_10bit:
+                    in_pix_fmt = "rgb24"
+                else:
+                    in_pix_fmt = "rgba"
+
+                even_w = (w // 2) * 2
+                even_h = (h // 2) * 2
+                vf = f"crop={even_w}:{even_h}:0:0" if (even_w != w or even_h != h) else "null"
+                cmd = [
+                    str(ff),
+                    "-y",
+                    "-f", "rawvideo",
+                    "-pix_fmt", in_pix_fmt,
+                    "-s", f"{w}x{h}",
+                    "-framerate", str(fps),
+                    "-i", "pipe:0",
+                    "-vf", vf,
+                    *enc_args,
+                    "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart",
+                    str(out_mp4),
+                ]
+                proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                ff_proc_holder[0] = proc
+                frame_bytes = w * h * 4
+                t_start = time.time()
+
+                while True:
+                    raw = _read_exact_pipe(self._k32, h_pipe, frame_bytes)
+                    if not raw:
+                        break
+                    if is_10bit:
+                        import numpy as np  # type: ignore
+
+                        arr = np.frombuffer(raw, dtype=np.uint32)
+                        rgb = np.empty((arr.size, 3), dtype=np.uint8)
+                        rgb[:, 0] = ((arr & 0x3FF) >> 2).astype(np.uint8)
+                        rgb[:, 1] = (((arr >> 10) & 0x3FF) >> 2).astype(np.uint8)
+                        rgb[:, 2] = (((arr >> 20) & 0x3FF) >> 2).astype(np.uint8)
+                        out_bytes = rgb.tobytes()
+                    else:
+                        out_bytes = raw
+                    if proc.stdin:
+                        proc.stdin.write(out_bytes)
+                    state["frames"] += 1
+            except Exception as exc:
+                state["err"] = str(exc)
+
+        reader_t = threading.Thread(target=_pipe_reader, daemon=True)
+        reader_t.start()
+
+        try:
+            vsync_flag = 1 if unlock_vsync else 0
+            self.send_commands([f"rec_start {target_frames} {vsync_flag} {pipe_name}"], timeout=10.0)
+            max_wait = max(30.0, float(live_duration_sec) * 4.0 + 25.0)
+            reader_t.join(timeout=max_wait)
+            if reader_t.is_alive():
+                self.send_commands(["rec_stop"], timeout=5.0)
+                reader_t.join(timeout=10.0)
+        finally:
+            try:
+                self._k32.DisconnectNamedPipe(h_pipe)
+            except Exception:
+                pass
+            try:
+                self._k32.CloseHandle(h_pipe)
+            except Exception:
+                pass
+            proc = ff_proc_holder[0]
+            if proc is not None:
+                try:
+                    if proc.stdin:
+                        proc.stdin.close()
+                    proc.wait(timeout=20.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+        wall_sec = max(0.1, time.time() - t_start) if t_start > 0 else 0.0
+        if state["err"]:
+            raise RuntimeError(f"DX11 直出渲染失败: {state['err']}")
+        if not out_mp4.exists() or out_mp4.stat().st_size < 1024:
+            raise RuntimeError(f"DX11 直出渲染未生成有效 MP4（捕获帧数={state['frames']}）。")
+
+        video_sec = state["frames"] / float(fps)
+        speed_ratio = round(video_sec / wall_sec, 2) if wall_sec > 0 else 1.0
+        return {
+            "ok": True,
+            "mode": "dx11_direct",
+            "out_mp4": str(out_mp4),
+            "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 2),
+            "resolution": f"{state['wh'][0]}x{state['wh'][1]}",
+            "dxgi_format": state["fmt"],
+            "frames": state["frames"],
+            "fps": fps,
+            "live_duration_sec": round(video_sec, 2),
+            "wall_sec": round(wall_sec, 2),
+            "speed_ratio": speed_ratio,
+            "encoder": encoder_used,
+            "fixed_timestep": self.use_fixed_timestep,
+        }
 
     def terminate(self) -> None:
         if self._h_process is not None:
@@ -358,6 +592,37 @@ class SilentBackgroundGameSession:
             self.pid = None
 
 
+def run_direct_dx11_render(
+    repo_root: Path,
+    game_exe: Path,
+    profile_key: str = "720p_window",
+    live_duration_sec: float = 15.0,
+    target_fps: int = 60,
+    use_fixed_timestep: bool = True,
+    hide_hud: bool = True,
+    tag_prefix: str = "dx11_direct",
+) -> dict[str, Any]:
+    """Full end-to-end Scheme A Direct DX11 Offline Render (no WGC, zero borders, zero drop)."""
+    session = SilentBackgroundGameSession(
+        repo_root,
+        game_exe,
+        profile_key=profile_key,
+        use_fixed_timestep=use_fixed_timestep,
+        target_fps=target_fps,
+    )
+    try:
+        session.start()
+        session.wait_for_window(timeout=35.0)
+        session.navigate_to_s4u_live_silently(hide_hud=hide_hud)
+        return session.render_direct_dx11_clip(
+            live_duration_sec=live_duration_sec,
+            tag=f"{tag_prefix}_{profile_key}",
+            unlock_vsync=True,
+        )
+    finally:
+        session.terminate()
+
+
 def run_silent_background_capture(
     repo_root: Path,
     game_exe: Path,
@@ -367,9 +632,11 @@ def run_silent_background_capture(
     hide_hud: bool = True,
     tag_prefix: str = "bg_silent",
 ) -> list[dict[str, Any]]:
-    """Full end-to-end silent background recording session (starts, enters S4U Live, records, exits)."""
+    """WGC fallback silent background capture session (supports 1x/2x/3x TimeDilation)."""
     speeds = speeds or [2.0]
-    session = SilentBackgroundGameSession(repo_root, game_exe, profile_key=profile_key)
+    session = SilentBackgroundGameSession(
+        repo_root, game_exe, profile_key=profile_key, use_fixed_timestep=False
+    )
     results: list[dict[str, Any]] = []
     try:
         session.start()
@@ -390,12 +657,15 @@ def run_silent_background_capture(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Starlit Season Dedicated Silent Background Capture Launcher")
+    parser = argparse.ArgumentParser(description="Starlit Season Dedicated Direct DX11 / Silent Capture Launcher")
+    parser.add_argument("--mode", default="dx11_direct", choices=["dx11_direct", "wgc"])
     parser.add_argument("--profile", default="720p_window", choices=list(CAPTURE_PROFILES.keys()))
-    parser.add_argument("--speeds", nargs="+", type=float, default=[1.0, 2.0, 3.0])
-    parser.add_argument("--duration", type=float, default=12.0, help="Target 1x live duration per clip (seconds)")
+    parser.add_argument("--speeds", nargs="+", type=float, default=[2.0])
+    parser.add_argument("--duration", type=float, default=12.0, help="Target 1x video duration (seconds)")
+    parser.add_argument("--fps", type=int, default=60)
+    parser.add_argument("--no-fixed-timestep", action="store_true")
     parser.add_argument("--no-hide-hud", action="store_true")
-    parser.add_argument("--tag", default="bg_silent")
+    parser.add_argument("--tag", default="dx11_direct")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[2]
@@ -408,20 +678,38 @@ def main() -> int:
         / "Win64"
         / "StarlitSeason-Win64-Shipping.exe"
     )
-    results = run_silent_background_capture(
-        repo_root=repo_root,
-        game_exe=game_exe,
-        profile_key=args.profile,
-        speeds=args.speeds,
-        live_duration_sec=args.duration,
-        hide_hud=not args.no_hide_hud,
-        tag_prefix=args.tag,
-    )
-    for r in results:
-        print(
-            f"[OK] {r['speed']:.0f}x -> {r['out_mp4']} "
-            f"({r['size_mb']} MB, {r['resolution']}, {r['frames']} frames, wall={r['wall_sec']}s, {r['encoder']})"
+    if args.mode == "dx11_direct":
+        r = run_direct_dx11_render(
+            repo_root=repo_root,
+            game_exe=game_exe,
+            profile_key=args.profile,
+            live_duration_sec=args.duration,
+            target_fps=args.fps,
+            use_fixed_timestep=not args.no_fixed_timestep,
+            hide_hud=not args.no_hide_hud,
+            tag_prefix=args.tag,
         )
+        print(
+            f"[OK][DX11_DIRECT] {r['out_mp4']} "
+            f"({r['size_mb']} MB, {r['resolution']} fmt={r['dxgi_format']}, "
+            f"{r['frames']} frames @ {r['fps']}fps = {r['live_duration_sec']}s video in {r['wall_sec']}s wall "
+            f"({r['speed_ratio']}x realtime!), {r['encoder']})"
+        )
+    else:
+        results = run_silent_background_capture(
+            repo_root=repo_root,
+            game_exe=game_exe,
+            profile_key=args.profile,
+            speeds=args.speeds,
+            live_duration_sec=args.duration,
+            hide_hud=not args.no_hide_hud,
+            tag_prefix=args.tag,
+        )
+        for r in results:
+            print(
+                f"[OK][WGC] {r['speed']:.0f}x -> {r['out_mp4']} "
+                f"({r['size_mb']} MB, {r['resolution']}, {r['frames']} frames, wall={r['wall_sec']}s, {r['encoder']})"
+            )
     return 0
 
 

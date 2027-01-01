@@ -9,7 +9,7 @@ if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 cl /nologo /O2 /LD /EHsc /MT /W3 /D_CRT_SECURE_NO_WARNINGS "%~dp0starlit_bg_capture_hook.cpp" ^
   /Fe:"%OUT_DIR%\starlit_bg_capture_hook.dll" ^
   /Fo:"%OUT_DIR%\starlit_bg_capture_hook.obj" ^
-  user32.lib
+  user32.lib d3d11.lib dxgi.lib
 
 if errorlevel 1 exit /b 1
 del /q "%OUT_DIR%\starlit_bg_capture_hook.obj" "%OUT_DIR%\starlit_bg_capture_hook.exp" "%OUT_DIR%\starlit_bg_capture_hook.lib" 2>nul

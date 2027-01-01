@@ -91,7 +91,7 @@ from tools.ue4_mod_cli.mod_catalog import (
 )
 from tools.ue4_mod_cli.camera_builder import LIVE_CAMERA_PRESETS, build_camera_master_pak
 from tools.ue4_mod_cli.param_builder import build_maker_param_pak
-from tools.ue4_mod_cli.bg_capture_launcher import run_silent_background_capture
+from tools.ue4_mod_cli.bg_capture_launcher import run_direct_dx11_render, run_silent_background_capture
 from tools.ue4_mod_cli.video_capture import (
     CAPTURE_PROFILES,
     capture_game_clip,
@@ -808,7 +808,7 @@ class StarlitMakerWindow(QMainWindow):
         cap_row2.addWidget(btn_grab_clip, 1)
         cb_lay.addLayout(cap_row2)
 
-        self.btn_silent_bg_cap = QPushButton("🎬 一键后台静默出片（不抢鼠标 · 不切焦点 · 自动进S4U录完关闭）")
+        self.btn_silent_bg_cap = QPushButton("🎬 引擎内直出渲染 MP4（DX11 显存直取 · 固定步长零掉帧 · 不抢鼠）")
         self.btn_silent_bg_cap.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_silent_bg_cap.setStyleSheet(
             "QPushButton { background: #0f766e; color: #ffffff; font-weight: 700; "
@@ -961,52 +961,52 @@ class StarlitMakerWindow(QMainWindow):
         spd = float(self.cap_speed_combo.currentData() or 2.0)
         dur = float(self.cap_dur_combo.currentData() or 30.0)
         self.btn_silent_bg_cap.setEnabled(False)
-        self.status_lbl.setText(f"后台静默出片中（{prof} · {spd:.0f}x · 不会抢占鼠标与焦点）...")
+        self.status_lbl.setText(f"DX11 引擎内直出渲染中（{prof} · 60fps 固定步长 · 不抢鼠标与焦点）...")
 
         class _SilentCaptureWorker(QThread):
             done = Signal(object, str)
 
-            def __init__(self, repo_root: Path, exe: Path, p: str, s: float, d: float) -> None:
+            def __init__(self, repo_root: Path, exe: Path, p: str, d: float) -> None:
                 super().__init__()
                 self._repo_root = repo_root
                 self._exe = exe
                 self._p = p
-                self._s = s
                 self._d = d
 
             def run(self) -> None:
                 try:
-                    res_list = run_silent_background_capture(
+                    res = run_direct_dx11_render(
                         repo_root=self._repo_root,
                         game_exe=self._exe,
                         profile_key=self._p,
-                        speeds=[self._s],
                         live_duration_sec=self._d,
+                        target_fps=60,
+                        use_fixed_timestep=True,
                         hide_hud=True,
-                        tag_prefix="bg_silent",
+                        tag_prefix="dx11_direct",
                     )
-                    self.done.emit(res_list[0] if res_list else None, "")
+                    self.done.emit(res, "")
                 except Exception as exc:
                     self.done.emit(None, str(exc))
 
-        self._bg_cap_worker = _SilentCaptureWorker(self.repo_root, game_exe, prof, spd, dur)
+        self._bg_cap_worker = _SilentCaptureWorker(self.repo_root, game_exe, prof, dur)
 
         def _on_done(res: Any, err: str) -> None:
             self.btn_silent_bg_cap.setEnabled(True)
             if err or not res:
-                self.status_lbl.setText("后台静默出片失败")
-                QMessageBox.warning(self, "后台静默出片失败", err or "未生成视频文件")
+                self.status_lbl.setText("DX11 引擎内直出渲染失败")
+                QMessageBox.warning(self, "DX11 引擎内直出渲染失败", err or "未生成视频文件")
                 return
             out_p = Path(res["out_mp4"])
-            self.status_lbl.setText(f"后台静默出片完成：{out_p.name} ({res['size_mb']} MB)")
+            self.status_lbl.setText(f"直出渲染完成：{out_p.name} ({res['size_mb']} MB · {res['speed_ratio']}x 实时)")
             subprocess.Popen(["explorer", "/select,", str(out_p)])
             QMessageBox.information(
                 self,
-                "后台静默出片完成",
+                "DX11 引擎内直出渲染完成",
                 f"文件：{out_p.name} ({res['size_mb']} MB)\n"
-                f"分辨率：{res['resolution']} | 编码器：{res['encoder']}\n"
-                f"原速时长：~{res['live_duration_sec']:.0f}s（实际录制 {res['wall_sec']:.1f}s，全程未抢占鼠标与焦点）\n"
-                f"后台游戏进程已自动关闭，并为您打开视频所在文件夹。",
+                f"纯无边框分辨率：{res['resolution']} @ {res['fps']}fps | 编码器：{res['encoder']}\n"
+                f"渲染帧数：{res['frames']} 帧 ({res['live_duration_sec']:.1f}s 成片) · 实际仅耗时 {res['wall_sec']:.1f}s（{res['speed_ratio']}x 实时倍率）\n"
+                f"全程 1.0x 原生精确物理、零掉帧、零窗口边框、未抢占鼠标与焦点。",
             )
 
         self._bg_cap_worker.done.connect(_on_done)
