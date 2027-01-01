@@ -16,44 +16,76 @@ from typing import Any
 
 LIVE_CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "cinematic_landscape": {
-        "label": "🎬 横屏电影级直拍 (推荐)",
-        "desc": "Roll=0° 不歪屏 · 拉近机位 · 推拉摇臂更丝滑 · 适度浅景深 · 减少频繁切镜",
+        "label": "🎬 电影级多角度自动切镜",
+        "desc": "均衡平视+微仰拍+侧摇臂 · 丝滑运镜 · 适度浅景深（推荐日常看 Live）",
         "roll_deg": 0.0,
+        "pitch_offset": -8.0,
+        "yaw_scale": 1.20,
         "distance_scale": 0.72,
         "interp_scale": 1.35,
-        "random_time_scale": 1.40,
+        "random_time_scale": 1.35,
         "focal_scale": 1.12,
         "aperture": 2.4,
     },
-    "closeup_idol": {
-        "label": "💃 近景特写追焦",
-        "desc": "Roll=0° · 近距特写焦段 · 强背景虚化 · 专注单人偶像表情与舞姿",
+    "low_angle_auto": {
+        "label": "⬆️ 低角度仰拍自动切镜",
+        "desc": "所有自动切镜整体下压机位（Pitch -22°）· 舞台前排仰视长腿/全身大仰角",
         "roll_deg": 0.0,
-        "distance_scale": 0.56,
+        "pitch_offset": -22.0,
+        "yaw_scale": 1.25,
+        "distance_scale": 0.62,
+        "interp_scale": 1.30,
+        "random_time_scale": 1.40,
+        "focal_scale": 1.08,
+        "aperture": 2.2,
+    },
+    "orbit_side_auto": {
+        "label": "🔄 大幅度环绕侧拍切镜",
+        "desc": "大幅扩展左右偏航角（Yaw×1.85）· 侧脸/3/4背影/大摇臂环绕自动切换",
+        "roll_deg": 0.0,
+        "pitch_offset": -6.0,
+        "yaw_scale": 1.85,
+        "distance_scale": 0.78,
+        "interp_scale": 1.50,
+        "random_time_scale": 1.30,
+        "focal_scale": 1.05,
+        "aperture": 2.6,
+    },
+    "closeup_idol": {
+        "label": "💃 贴脸近景特写切镜",
+        "desc": "近距离特写追焦 · 强背景虚化（F1.6）· 慢切镜专注看单人表情与细节",
+        "roll_deg": 0.0,
+        "pitch_offset": -4.0,
+        "yaw_scale": 0.85,
+        "distance_scale": 0.52,
         "interp_scale": 1.25,
-        "random_time_scale": 1.50,
-        "focal_scale": 1.28,
-        "aperture": 1.8,
+        "random_time_scale": 1.55,
+        "focal_scale": 1.30,
+        "aperture": 1.6,
+    },
+    "high_stage_auto": {
+        "label": "⬇️ 高机位俯拍全景切镜",
+        "desc": "拉高俯视角（Pitch +18°）· 演唱会二楼看台俯拍 5 人队形与完整舞台灯光",
+        "roll_deg": 0.0,
+        "pitch_offset": 18.0,
+        "yaw_scale": 1.35,
+        "distance_scale": 1.08,
+        "interp_scale": 1.35,
+        "random_time_scale": 1.45,
+        "focal_scale": 0.92,
+        "aperture": 4.0,
     },
     "vertical_fancam": {
-        "label": "📱 竖屏 Fancam 直拍",
-        "desc": "Roll=90° 竖屏构图（兼容 CCat 直拍风格）· 适合竖屏录屏发短视频",
+        "label": "📱 竖屏 Fancam 直拍切镜",
+        "desc": "Roll=90° 竖屏构图 + 微仰拍近景 · 专为竖屏录屏直拍打造",
         "roll_deg": 90.0,
-        "distance_scale": 0.70,
+        "pitch_offset": -10.0,
+        "yaw_scale": 1.10,
+        "distance_scale": 0.68,
         "interp_scale": 1.25,
         "random_time_scale": 1.30,
         "focal_scale": 1.15,
-        "aperture": 2.4,
-    },
-    "retail_vanilla": {
-        "label": "⭐ 官方原版导播",
-        "desc": "仅解锁自由拍照镜头，Live 自动导播 100% 保持万代官方原版运镜",
-        "roll_deg": 0.0,
-        "distance_scale": 1.0,
-        "interp_scale": 1.0,
-        "random_time_scale": 1.0,
-        "focal_scale": 1.0,
-        "aperture": 0.0,  # 0 = keep retail aperture untouched
+        "aperture": 2.2,
     },
 }
 
@@ -154,23 +186,46 @@ def patch_photo_mode_uexp(
     return bytes(buf), applied
 
 
+def scan_rotator_properties(uasset_bytes: bytes, uexp_bytes: bytes) -> list[tuple[str, tuple[float, float, float], int]]:
+    """Locate every tagged StructProperty(Rotator) (name, (pitch, yaw, roll), byte_offset_in_uexp)."""
+    names = parse_uasset_names(uasset_bytes)
+    results: list[tuple[str, tuple[float, float, float], int]] = []
+    idx = 0
+    end = len(uexp_bytes)
+    while idx + 61 <= end:
+        n_idx, n_num, t_idx, t_num = struct.unpack_from("<iiii", uexp_bytes, idx)
+        if 0 <= n_idx < len(names) and 0 <= t_idx < len(names) and n_num == 0 and t_num == 0:
+            if names[t_idx] == "StructProperty":
+                vsz, arr_idx, st_idx, st_num = struct.unpack_from("<iiii", uexp_bytes, idx + 16)
+                if vsz == 12 and arr_idx == 0 and st_num == 0 and 0 <= st_idx < len(names) and names[st_idx] == "Rotator":
+                    p, y, r = struct.unpack_from("<3f", uexp_bytes, idx + 49)
+                    results.append((names[n_idx], (p, y, r), idx + 49))
+                    idx += 61
+                    continue
+        idx += 1
+    return results
+
+
 def patch_live_camera_uexp(
     uasset_bytes: bytes,
     uexp_bytes: bytes,
     live_cfg: dict[str, Any],
 ) -> tuple[bytes, dict[str, Any]]:
-    """Patch S4UCameraConfig.uexp (StageS/StageM/StageL) according to preset + sliders."""
+    """Patch S4UCameraConfig.uexp (StageS/StageM/StageL) angles, distances, timing, and bokeh."""
     preset_id = str(live_cfg.get("preset", "cinematic_landscape"))
     if preset_id == "retail_vanilla":
         return uexp_bytes, {"preset": "retail_vanilla", "patched_count": 0}
 
     buf = bytearray(uexp_bytes)
     props = scan_float_properties(uasset_bytes, uexp_bytes)
+    rotators = scan_rotator_properties(uasset_bytes, uexp_bytes)
 
     roll_deg = float(live_cfg.get("roll_deg", 0.0))
+    pitch_offset = max(-45.0, min(40.0, float(live_cfg.get("pitch_offset", -8.0))))
+    yaw_scale = max(0.40, min(2.50, float(live_cfg.get("yaw_scale", 1.20))))
     dist_scale = max(0.35, min(2.0, float(live_cfg.get("distance_scale", 0.72))))
     interp_scale = max(0.40, min(3.0, float(live_cfg.get("interp_scale", 1.35))))
-    rand_scale = max(0.40, min(3.0, float(live_cfg.get("random_time_scale", 1.40))))
+    rand_scale = max(0.40, min(3.0, float(live_cfg.get("random_time_scale", 1.35))))
     focal_scale = max(0.70, min(1.60, float(live_cfg.get("focal_scale", 1.12))))
     aperture_val = float(live_cfg.get("aperture", 2.4))
 
@@ -188,6 +243,19 @@ def patch_live_camera_uexp(
     dist_names = {"Distance", "UpDistance", "BackDistance"}
     interp_names = {"InterpTime", "SubTargetInterpTime", "TargetTrackingTime", "ZoomInterpTime"}
     focal_names = {"UpFocalLengthRate", "MiddleFocalLengthRate", "LongFocalLengthRate"}
+    angle_rot_names = {
+        "FrontAngle",
+        "TopAngle",
+        "BottomAngle",
+        "RightAngle",
+        "LeftAngle",
+        "RotateTop",
+        "RotateBottom",
+        "RotateRight",
+        "RotateLeft",
+        "MoveRotateInRight",
+        "MoveRotateInLeft",
+    }
 
     patched = 0
     for name, orig_val, offset in props:
@@ -204,14 +272,29 @@ def patch_live_camera_uexp(
             new_val = max(0.02, min(0.85, orig_val * focal_scale))
         elif name == "Aperture" and aperture_val > 0.0:
             new_val = max(1.2, min(16.0, aperture_val))
+        elif name in ("RotateTopPitch", "RotateBottomPitch"):
+            new_val = max(-60.0, min(60.0, orig_val + pitch_offset))
+        elif name in ("RotateLeftYaw", "RotateRightYaw"):
+            new_val = max(-165.0, min(165.0, orig_val * yaw_scale))
 
         if new_val is not None:
             struct.pack_into("<f", buf, offset, float(new_val))
             patched += 1
 
+    patched_rot = 0
+    for name, (p, y, r), offset in rotators:
+        if name in angle_rot_names:
+            new_p = max(-55.0, min(55.0, p + pitch_offset))
+            new_y = max(-165.0, min(165.0, y * yaw_scale))
+            struct.pack_into("<3f", buf, offset, float(new_p), float(new_y), float(r))
+            patched_rot += 1
+
     return bytes(buf), {
         "preset": preset_id,
         "patched_count": patched,
+        "patched_rotators": patched_rot,
+        "pitch_offset": pitch_offset,
+        "yaw_scale": yaw_scale,
         "roll_deg": roll_deg,
         "distance_scale": dist_scale,
         "interp_scale": interp_scale,

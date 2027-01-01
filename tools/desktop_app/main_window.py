@@ -718,10 +718,20 @@ class StarlitMakerWindow(QMainWindow):
         self.lbl_live_cam_desc.setStyleSheet("color: #9ba7c6; font-size: 11px;")
         lb.addWidget(self.lbl_live_cam_desc)
 
+        self.sliders["live_pitch_offset"] = SliderRow(
+            "自动切镜仰俯角 Pitch (°)", -35, 30, 1, -8,
+            lambda v: self.state["camera"].__setitem__("live_pitch_offset", v), decimals=0,
+            tooltip="负值=低角度仰拍（-22°舞台仰视），0°=平视，正值=高机位俯拍",
+        )
+        self.sliders["live_yaw_scale"] = SliderRow(
+            "自动切镜环绕偏航倍率 Yaw", 0.50, 2.20, 0.05, 1.20,
+            lambda v: self.state["camera"].__setitem__("live_yaw_scale", v), decimals=2,
+            tooltip="越大左右侧拍/3/4背影/大摇臂环绕幅度越大（推荐 1.2~1.85）",
+        )
         self.sliders["live_distance_scale"] = SliderRow(
             "Live 机位距离倍率", 0.40, 1.50, 0.02, 0.72,
             lambda v: self.state["camera"].__setitem__("live_distance_scale", v), decimals=2,
-            tooltip="越小离偶像越近（0.72 适合横屏电影感，0.56 适合近景特写）",
+            tooltip="越小离偶像越近（0.72 适合横屏电影感，0.52 适合贴脸特写）",
         )
         self.sliders["live_interp_scale"] = SliderRow(
             "运镜平滑时长倍率", 0.50, 2.50, 0.05, 1.35,
@@ -729,88 +739,57 @@ class StarlitMakerWindow(QMainWindow):
             tooltip="越大推拉摇臂越丝滑，减少急促晃动",
         )
         self.sliders["live_random_time_scale"] = SliderRow(
-            "自动切镜停留倍率", 0.50, 2.50, 0.05, 1.40,
+            "自动切镜停留倍率", 0.50, 2.50, 0.05, 1.35,
             lambda v: self.state["camera"].__setitem__("live_random_time_scale", v), decimals=2,
             tooltip="越大单镜头停留时间越长，避免频繁切镜眼花",
         )
         self.sliders["live_aperture"] = SliderRow(
             "Live 景深光圈 (Aperture)", 1.2, 16.0, 0.2, 2.4,
             lambda v: self.state["camera"].__setitem__("live_aperture", v), decimals=1,
-            tooltip="越小背景虚化越强（推荐 2.0 ~ 2.8）",
+            tooltip="越小背景虚化越强（推荐 1.6 ~ 2.6）",
         )
         self.sliders["live_roll_deg"] = SliderRow(
             "画面滚转角 Roll (°)", 0, 90, 90, 0,
             lambda v: self.state["camera"].__setitem__("live_roll_deg", v), decimals=0,
             tooltip="0° = 横屏正常观感；90° = 竖屏直拍 Fancam",
         )
-        for k in ("live_distance_scale", "live_interp_scale", "live_random_time_scale", "live_aperture", "live_roll_deg"):
+        for k in (
+            "live_pitch_offset",
+            "live_yaw_scale",
+            "live_distance_scale",
+            "live_interp_scale",
+            "live_random_time_scale",
+            "live_aperture",
+            "live_roll_deg",
+        ):
             lb.addWidget(self.sliders[k])
         lay.addWidget(live_box)
         self._style_live_preset_buttons()
 
-        # ---- Card 2: Free / Photo Camera (S4UPhotoModeConfig) ----
+        # ---- Compact Optional Photo Mode Unlock (kept minimal, out of the way) ----
         photo_box = QFrame()
         photo_box.setObjectName("cardBox")
         pb = QVBoxLayout(photo_box)
-        pb.setContentsMargins(10, 10, 10, 10)
-        pb.setSpacing(6)
-
+        pb.setContentsMargins(10, 8, 10, 8)
+        pb.setSpacing(4)
         phead = QHBoxLayout()
-        lbl_p = QLabel("📷 自由拍照 / 鉴赏角度自由度 (S4UPhotoModeConfig)")
-        lbl_p.setStyleSheet("color: #60a5fa; font-weight: 700; font-size: 12px;")
+        lbl_p = QLabel("📷 附带：自由拍照模式默认 360° 完全解锁")
+        lbl_p.setStyleSheet("color: #8ea0c8; font-weight: 600; font-size: 11px;")
         self.chk_cam_no_hide = QCheckBox("贴脸不隐身")
         self.chk_cam_no_hide.setChecked(True)
-        self.chk_cam_no_hide.setToolTip("HiddenCharaDistanceXY = 0（拉近特写不会隐藏偶像）")
         phead.addWidget(lbl_p, 1)
         phead.addWidget(self.chk_cam_no_hide, 0)
         pb.addLayout(phead)
-
-        grid = QGridLayout()
-        grid.setSpacing(5)
-        for idx, (lbl, preset) in enumerate([
-            ("360° 完全解锁", (-180, 180, -180, 500, 50, "low")),
-            ("广角舞台全景", (-120, 120, -100, 500, 28, "full")),
-            ("85mm 人像特写", (-90, 90, -60, 320, 85, "face")),
-            ("恢复安全默认", (-45, 45, 30, 200, 50, "full")),
-        ]):
-            b = QPushButton(lbl)
-            b.clicked.connect(lambda _=False, p=preset: self._apply_cam_preset(*p))
-            grid.addWidget(b, idx // 2, idx % 2)
-        pb.addLayout(grid)
-
-        self.sliders["limit_pitch_down"] = SliderRow(
-            "最低俯仰角 (°)", -180, 0, 5, -180,
-            lambda v: self._set_cam("limit_pitch_down", v), decimals=0,
-            tooltip="S4UPhotoModeConfig.LimitPitchDown（-180 为完全无限制）",
-        )
-        self.sliders["limit_pitch_up"] = SliderRow(
-            "最高仰角 (°)", 10, 180, 5, 180,
-            lambda v: self._set_cam("limit_pitch_up", v), decimals=0,
-            tooltip="S4UPhotoModeConfig.LimitPitchUp（180 为完全无限制）",
-        )
-        self.sliders["bottom_limit"] = SliderRow(
-            "最低机位高度", -300, 100, 10, -180,
-            lambda v: self._set_cam("bottom_limit", v), decimals=0,
-            tooltip="S4UPhotoModeConfig.CameraLocationLimitBottom（负值允许超低仰拍）",
-        )
-        self.sliders["limit_zoom_max"] = SliderRow(
-            "最大缩放距离", 100, 500, 10, 500,
-            lambda v: self._set_cam("limit_zoom_max", v), decimals=0,
-            tooltip="S4UPhotoModeConfig.LimitZoomMax",
-        )
-        self.sliders["focal_length"] = SliderRow(
-            "默认镜头焦距 (mm)", 20, 120, 2, 50,
-            lambda v: self._set_cam("focal_length", v), decimals=0,
-            tooltip="S4UPhotoModeConfig.DefaultFreeFocalLength",
-        )
-        self.sliders["photo_speed_scale"] = SliderRow(
-            "自由镜头移速倍率", 0.50, 2.50, 0.10, 1.00,
-            lambda v: self.state["camera"].__setitem__("photo_speed_scale", v), decimals=1,
-            tooltip="同时调节平移/旋转/滚转/缩放速度手感",
-        )
-        for k in ("limit_pitch_down", "limit_pitch_up", "bottom_limit", "limit_zoom_max", "focal_length", "photo_speed_scale"):
-            pb.addWidget(self.sliders[k])
         lay.addWidget(photo_box)
+
+        # Keep hidden compatibility sliders so card save/load state stays 100% compatible
+        self.sliders["limit_pitch_down"] = SliderRow("最低俯仰角 (°)", -180, 0, 5, -180, lambda v: self._set_cam("limit_pitch_down", v), decimals=0)
+        self.sliders["limit_pitch_up"] = SliderRow("最高仰角 (°)", 10, 180, 5, 180, lambda v: self._set_cam("limit_pitch_up", v), decimals=0)
+        self.sliders["bottom_limit"] = SliderRow("最低机位高度", -300, 100, 10, -180, lambda v: self._set_cam("bottom_limit", v), decimals=0)
+        self.sliders["limit_zoom_max"] = SliderRow("最大缩放距离", 100, 500, 10, 500, lambda v: self._set_cam("limit_zoom_max", v), decimals=0)
+        self.sliders["focal_length"] = SliderRow("默认镜头焦距 (mm)", 20, 120, 2, 50, lambda v: self._set_cam("focal_length", v), decimals=0)
+        self.sliders["photo_speed_scale"] = SliderRow("自由镜头移速倍率", 0.50, 2.50, 0.10, 1.00, lambda v: self.state["camera"].__setitem__("photo_speed_scale", v), decimals=1)
+
         lay.addStretch()
         scroll.setWidget(w)
         return scroll
@@ -836,6 +815,8 @@ class StarlitMakerWindow(QMainWindow):
         self._style_live_preset_buttons()
         p = LIVE_CAMERA_PRESETS[preset_id]
         self.lbl_live_cam_desc.setText(p["desc"])
+        self.sliders["live_pitch_offset"].set_value(p["pitch_offset"])
+        self.sliders["live_yaw_scale"].set_value(p["yaw_scale"])
         self.sliders["live_distance_scale"].set_value(p["distance_scale"])
         self.sliders["live_interp_scale"].set_value(p["interp_scale"])
         self.sliders["live_random_time_scale"].set_value(p["random_time_scale"])
@@ -851,21 +832,23 @@ class StarlitMakerWindow(QMainWindow):
         p = LIVE_CAMERA_PRESETS[self._live_cam_preset]
         photo_cfg = {
             "disable_close_hide": self.chk_cam_no_hide.isChecked(),
-            "pitch_limit": max(abs(self.sliders["limit_pitch_down"].value()), abs(self.sliders["limit_pitch_up"].value())),
-            "limit_bottom": self.sliders["bottom_limit"].value(),
-            "zoom_max": self.sliders["limit_zoom_max"].value(),
-            "default_focal_length": self.sliders["focal_length"].value(),
+            "pitch_limit": 180.0,
+            "limit_bottom": -180.0,
+            "zoom_max": 500.0,
+            "default_focal_length": 50.0,
             "default_aperture": 12.0,
-            "speed_scale": self.sliders["photo_speed_scale"].value(),
+            "speed_scale": 1.0,
         }
         live_cfg = {
             "preset": self._live_cam_preset,
+            "pitch_offset": self.sliders["live_pitch_offset"].value(),
+            "yaw_scale": self.sliders["live_yaw_scale"].value(),
             "roll_deg": self.sliders["live_roll_deg"].value(),
             "distance_scale": self.sliders["live_distance_scale"].value(),
             "interp_scale": self.sliders["live_interp_scale"].value(),
             "random_time_scale": self.sliders["live_random_time_scale"].value(),
             "focal_scale": p["focal_scale"],
-            "aperture": 0.0 if self._live_cam_preset == "retail_vanilla" else self.sliders["live_aperture"].value(),
+            "aperture": self.sliders["live_aperture"].value(),
         }
         try:
             res = build_camera_master_pak(
@@ -877,14 +860,15 @@ class StarlitMakerWindow(QMainWindow):
                 archive_old_dir=self.repo_root / "待移除" / "07_归档的旧镜头Mod",
             )
             self._refresh_all_data()
-            arch_msg = f"\n已自动归档旧冲突镜头包: {', '.join(res['archived_old'])}" if res["archived_old"] else ""
+            ls = res["live_summary"]
             QMessageBox.information(
                 self,
-                "01 镜头实机包已生成 (Pak V4)",
-                f"已成功生成并部署：\n{res['out_pak']}\n"
-                f"Live 导播模式：{LIVE_CAMERA_PRESETS[self._live_cam_preset]['label']}\n"
-                f"自由镜头：贴脸不隐身={photo_cfg['disable_close_hide']} · 俯仰±{int(photo_cfg['pitch_limit'])}° · 最低高度 {int(photo_cfg['limit_bottom'])}"
-                f"{arch_msg}\n\n现在点底部【🚀 实机】即可进 S4U 体验！",
+                "01 自动切镜实机包已生成 (Pak V4)",
+                f"已成功部署：{res['out_pak']}\n"
+                f"当前预设：{LIVE_CAMERA_PRESETS[self._live_cam_preset]['label']}\n"
+                f"仰俯角 Pitch 偏移：{ls['pitch_offset']:+.0f}° | 环绕偏航 Yaw×{ls['yaw_scale']:.2f} | 距离×{ls['distance_scale']:.2f}\n"
+                f"已修补 {ls['patched_rotators']} 组机位角度 + {ls['patched_count']} 项运镜参数。\n\n"
+                f"点底部【🚀 实机】进 S4U Live 即可直接体验！",
             )
         except Exception as exc:
             QMessageBox.warning(self, "生成镜头包失败", str(exc))
