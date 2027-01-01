@@ -21,26 +21,26 @@ from typing import Any
 
 SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "diagonal_low_fixed": {
-        "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 75%+满屏构图)",
-        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48° + Pitch -17° + TargetOffsetZ=-48 + Zoom=0.28（人物占满75~85%对角线且高于地板）",
+        "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 75~85%全身)",
+        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48° + Pitch -23° + 距235 + Zoom=0.22 + TargetOffsetZ=-35（头脚均在框内占80%）",
         "fixed": True,
         "use_low_height_table": True,
-        "distance": 215.0,
-        "pitch_front": -17.0,
-        "pitch_bottom": -17.0,
-        "pitch_top": -17.0,
-        "pitch_side": -17.0,
-        "yaw_fixed": 10.0,
+        "distance": 235.0,
+        "pitch_front": -23.0,
+        "pitch_bottom": -23.0,
+        "pitch_top": -23.0,
+        "pitch_side": -23.0,
+        "yaw_fixed": 12.0,
         "yaw_side": 42.0,
         "yaw_orbit": 165.0,
-        "focal_up": 0.42,
-        "focal_mid": 0.34,
-        "focal_long": 0.16,
+        "focal_up": 0.28,
+        "focal_mid": 0.22,
+        "focal_long": 0.14,
         "aperture": 100.0,
         "interp_time": 999.0,
         "random_time": 999.0,
         "roll_deg": 48.0,
-        "target_offset_z": -48.0,
+        "target_offset_z": -35.0,
     },
     "stage_fixed_wide": {
         "label": "🎯 舞台全景固定机位",
@@ -82,18 +82,18 @@ SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     },
     "orbit_side_auto": {
         "label": "🔄 上/下/左/后 全方位防钻地自动切镜",
-        "desc": "融合参考图 上(+42°俯拍) / 下(-18°正仰) / 左(±42°侧仰) / 后(180°背仰)，全员高于地板零遮挡",
+        "desc": "融合参考图 上(+42°俯拍) / 下(-23°正仰) / 左(±42°/-22°侧仰) / 后(180°/-24°全身背仰)，75~85%构图",
         "use_low_height_table": True,
-        "distance": 225.0,
-        "pitch_front": -18.0,
-        "pitch_bottom": -18.0,
+        "distance": 255.0,
+        "pitch_front": -23.0,
+        "pitch_bottom": -26.0,
         "pitch_top": 42.0,
-        "pitch_side": -18.0,
+        "pitch_side": -22.0,
         "yaw_side": 42.0,
-        "yaw_orbit": 135.0,
-        "focal_up": 0.42,
-        "focal_mid": 0.36,
-        "focal_long": 0.16,
+        "yaw_orbit": 165.0,
+        "focal_up": 0.28,
+        "focal_mid": 0.13,
+        "focal_long": 0.10,
         "aperture": 100.0,
         "interp_time": 5.5,
         "random_time": 3.5,
@@ -404,11 +404,11 @@ def patch_live_camera_uexp(
                         base_d = st["distance"]
                     nv = max(140.0, base_d * dist_mult)
                 elif pname == "UpDistance":
-                    nv = max(90.0, 115.0 * dist_mult)
+                    nv = max(90.0, 125.0 * dist_mult)
                 elif pname == "BackDistance":
-                    nv = max(130.0, 155.0 * dist_mult)
+                    nv = max(160.0, 205.0 * dist_mult)
                 elif pname == "Zoom":
-                    nv = 48.0 if sec == "PanConfig" else 46.0
+                    nv = 22.0 if sec == "PanConfig" else 22.0
                 elif pname == "InterpTime":
                     if sec == "TargetInterpConfig":
                         nv = 6.0 if st.get("fixed") else 0.35
@@ -417,7 +417,11 @@ def patch_live_camera_uexp(
                     else:
                         nv = 6.0
                 elif pname in roll_names:
-                    nv = st["roll_deg"] if is_cam3 else 0.0
+                    if is_cam3:
+                        # Top/Left/Right keep diagonal Roll (+48°); Bottom (↓) is straight rear low-angle (Roll=0°)
+                        nv = 0.0 if "Bottom" in pname else st["roll_deg"]
+                    else:
+                        nv = 0.0
                 elif pname == "Aperture":
                     nv = aperture_override if aperture_override > 0 else st["aperture"]
                 elif pname == "UpFocalLengthRate":
@@ -425,9 +429,9 @@ def patch_live_camera_uexp(
                 elif pname == "MiddleFocalLengthRate":
                     nv = 0.22 if sec == "TrackConfig" else st["focal_mid"]
                 elif pname in ("BeginZoom", "EndZoom"):
-                    nv = 0.28
+                    nv = 0.22
                 elif pname in ("BeginZoomRate", "EndZoomRate"):
-                    nv = 0.30
+                    nv = 0.24
                 elif pname == "RotateRightYaw":
                     nv = -30.0
                 elif pname == "RotateLeftYaw":
@@ -443,22 +447,26 @@ def patch_live_camera_uexp(
                 p, y, r = val
                 np_, ny_, nr_ = p, y, (st["roll_deg"] if is_cam3 else 0.0)
                 if is_cam3 and st.get("fixed"):
-                    np_ = st["pitch_front"] + pitch_bias
-                    ny_ = float(st.get("yaw_fixed", 18.0))
+                    if pname == "RotateBottom":
+                        # FOLLOW CAM 3 + ↓ = exact 后.png rear full-body low-angle!
+                        np_, ny_, nr_ = -24.0 + pitch_bias, 180.0, 0.0
+                    else:
+                        np_ = st["pitch_front"] + pitch_bias
+                        ny_ = float(st.get("yaw_fixed", 18.0))
                 elif sec in ("UpBackConfig", "PanConfig"):
-                    # 下.png (front-low) & 左.png (side-low): clean floor-safe angles (Roll=0)
+                    # 下.png (front-low) & 左.png (side-low): steeper upward low-angle (Roll=0)
                     if pname == "RotateRight":
-                        np_, ny_ = -20.0 + pitch_bias, -18.0
+                        np_, ny_ = -23.0 + pitch_bias, -16.0
                     elif pname == "RotateLeft":
-                        np_, ny_ = -20.0 + pitch_bias, 18.0
+                        np_, ny_ = -23.0 + pitch_bias, 16.0
                     elif pname == "MoveRotateInRight":
-                        np_, ny_ = -18.0 + pitch_bias, -45.0
+                        np_, ny_ = -22.0 + pitch_bias, -42.0
                     elif pname == "MoveRotateInLeft":
-                        np_, ny_ = -18.0 + pitch_bias, 45.0
+                        np_, ny_ = -22.0 + pitch_bias, 42.0
                     elif pname == "OffsetRotateInRight":
-                        np_, ny_ = -8.0 + pitch_bias, 15.0
+                        np_, ny_ = -10.0 + pitch_bias, 12.0
                     elif pname == "OffsetRotateInLeft":
-                        np_, ny_ = -8.0 + pitch_bias, -15.0
+                        np_, ny_ = -10.0 + pitch_bias, -12.0
                 elif sec == "AllPanConfig":
                     # 后.png / 后2.png: clean rear & rear-quarter low-angle views
                     if pname in ("OffsetRotateInRight", "OffsetRotateInLeft"):

@@ -287,9 +287,9 @@ class SilentBackgroundGameSession:
             s4u_idols=self.s4u_idols,
         )
 
-        extra_args = list(prof["args"])
+        extra_args = list(prof["args"]) + ["-dx11"]
         if self.use_fixed_timestep:
-            extra_args.extend(["-dx11", "-UseFixedTimeStep", f"-FPS={self.target_fps}"])
+            extra_args.extend(["-UseFixedTimeStep", f"-FPS={self.target_fps}"])
         cmdline = f'"{self.game_exe}" ' + " ".join(extra_args)
         cmd_buf = ctypes.create_unicode_buffer(cmdline)
 
@@ -444,8 +444,8 @@ class SilentBackgroundGameSession:
         if self._read_ue4_state() != "s4u_menu":
             raise RuntimeError(f"Failed to enter s4u_menu (current state={self._read_ue4_state()})")
 
-        # 3. Inside S4U Menu, cleanly single-click [E] LIVE >> -> wait -> single-click [E] START >>
-        time.sleep(5.0)
+        # 3. Inside S4U Menu, wait for 5-idol entrance fade, then cleanly click [E] LIVE >> -> [E] START >>
+        time.sleep(7.0)
         reached_live = False
         for _ in range(3):
             cur_st = self._read_ue4_state()
@@ -481,7 +481,10 @@ class SilentBackgroundGameSession:
             self.send_commands(["key 0x45"])
             time.sleep(3.5)
             self.send_commands(["key 0x45"])
-        if not reached_live:
+            if self._wait_ue4_state("live_stage", timeout=35.0):
+                reached_live = True
+                break
+        if not reached_live and self._read_ue4_state() != "live_stage":
             raise RuntimeError(f"Failed to enter live_stage (current state={self._read_ue4_state()})")
         time.sleep(2.5)
 
