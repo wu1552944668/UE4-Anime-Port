@@ -71,53 +71,49 @@ local function patch_s4u_struct(s4u)
             local smap = s4u.StageIDMap
             if smap then
                 smap:ForEach(function(k, v)
+                    local fn = make_fname(TARGET_S4U_STAGE)
+                    v:set(fn)
                     if k:get() == 0 then
-                        local fn = make_fname(TARGET_S4U_STAGE)
-                        table.insert(dbg, "stage_fn=" .. tostring(fn:ToString()))
-                        v:set(fn)
                         table.insert(dbg, "stage_after=" .. tostring(v:get():ToString()))
-                        patched = true
                     end
+                    patched = true
                 end)
             end
         end
 
         uarr:ForEach(function(idx, elem)
-            if idx == 1 then
-                local u = elem:get()
-                if TARGET_S4U_SONG ~= "" then
-                    local marr = u.MusicIDArray
-                    if marr then
-                        marr:ForEach(function(mi, me)
-                            if mi == 1 then
-                                local fn = make_fname(TARGET_S4U_SONG)
-                                table.insert(dbg, "song_fn=" .. tostring(fn:ToString()))
-                                me:set(fn)
-                                table.insert(dbg, "song_after=" .. tostring(me:get():ToString()))
+            local u = elem:get()
+            if TARGET_S4U_SONG ~= "" then
+                local marr = u.MusicIDArray
+                if marr then
+                    marr:ForEach(function(mi, me)
+                        local fn = make_fname(TARGET_S4U_SONG)
+                        me:set(fn)
+                        if idx == 1 and mi == 1 then
+                            table.insert(dbg, "song_after=" .. tostring(me:get():ToString()))
+                        end
+                        patched = true
+                    end)
+                end
+            end
+            if #TARGET_S4U_IDOLS > 0 then
+                -- Verified EUnitPosition mapping: key 0 = 1st (Center / C位), 1 = 2nd, 2 = 3rd, 3 = 4th, 4 = 5th
+                local cmap = u.charaIDMap
+                if cmap then
+                    cmap:ForEach(function(ck, cv)
+                        local pos = tonumber(ck:get())
+                        if pos ~= nil and pos >= 0 and pos < #TARGET_S4U_IDOLS then
+                            local cid = TARGET_S4U_IDOLS[pos + 1]
+                            if cid and cid ~= "" then
+                                local fn = make_fname(cid)
+                                cv:set(fn)
+                                if idx == 1 and pos == 0 then
+                                    table.insert(dbg, "c_after=" .. tostring(cv:get():ToString()))
+                                end
                                 patched = true
                             end
-                        end)
-                    end
-                end
-                if #TARGET_S4U_IDOLS > 0 then
-                    -- Verified EUnitPosition mapping: key 0 = 1st (Center / C位), 1 = 2nd, 2 = 3rd, 3 = 4th, 4 = 5th
-                    local cmap = u.charaIDMap
-                    if cmap then
-                        cmap:ForEach(function(ck, cv)
-                            local pos = tonumber(ck:get())
-                            if pos ~= nil and pos >= 0 and pos < #TARGET_S4U_IDOLS then
-                                local cid = TARGET_S4U_IDOLS[pos + 1]
-                                if cid and cid ~= "" then
-                                    local fn = make_fname(cid)
-                                    cv:set(fn)
-                                    if pos == 0 then
-                                        table.insert(dbg, "c_after=" .. tostring(cv:get():ToString()))
-                                    end
-                                    patched = true
-                                end
-                            end
-                        end)
-                    end
+                        end
+                    end)
                 end
             end
         end)

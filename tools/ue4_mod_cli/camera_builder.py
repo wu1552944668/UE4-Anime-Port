@@ -404,9 +404,9 @@ def patch_live_camera_uexp(
                         base_d = st["distance"]
                     nv = max(140.0, base_d * dist_mult)
                 elif pname == "UpDistance":
-                    nv = max(90.0, 125.0 * dist_mult)
+                    nv = max(165.0, 195.0 * dist_mult)
                 elif pname == "BackDistance":
-                    nv = max(160.0, 205.0 * dist_mult)
+                    nv = max(195.0, 225.0 * dist_mult)
                 elif pname == "Zoom":
                     nv = 22.0 if sec == "PanConfig" else 22.0
                 elif pname == "InterpTime":
@@ -449,16 +449,16 @@ def patch_live_camera_uexp(
                 if is_cam3 and st.get("fixed"):
                     if pname == "RotateBottom":
                         # FOLLOW CAM 3 + ↓ = exact 后.png rear full-body low-angle!
-                        np_, ny_, nr_ = -24.0 + pitch_bias, 180.0, 0.0
+                        np_, ny_, nr_ = -26.0 + pitch_bias, 180.0, 0.0
                     else:
                         np_ = st["pitch_front"] + pitch_bias
                         ny_ = float(st.get("yaw_fixed", 18.0))
                 elif sec in ("UpBackConfig", "PanConfig"):
                     # 下.png (front-low) & 左.png (side-low): steeper upward low-angle (Roll=0)
                     if pname == "RotateRight":
-                        np_, ny_ = -23.0 + pitch_bias, -16.0
+                        np_, ny_ = -24.0 + pitch_bias, -12.0
                     elif pname == "RotateLeft":
-                        np_, ny_ = -23.0 + pitch_bias, 16.0
+                        np_, ny_ = -24.0 + pitch_bias, 12.0
                     elif pname == "MoveRotateInRight":
                         np_, ny_ = -22.0 + pitch_bias, -42.0
                     elif pname == "MoveRotateInLeft":
@@ -491,11 +491,12 @@ def patch_live_camera_uexp(
                 struct.pack_into("<3f", buf, off, float(np_), float(ny_), float(nr_))
                 patched_rotators += 1
             elif pkind == "Vector" and sec == "TargetInterpConfig":
-                if pname in (
-                    "BeginTargetOffsetTop", "EndTargetOffsetTop",
-                    "BeginTargetOffsetBottom", "EndTargetOffsetBottom",
-                ):
-                    tz = float(st.get("target_offset_z", 18.0))
+                if pname in ("BeginTargetOffsetTop", "EndTargetOffsetTop"):
+                    tz = float(st.get("target_offset_z", -35.0))
+                    struct.pack_into("<3f", buf, off, 0.0, 0.0, tz)
+                    patched_rotators += 1
+                elif pname in ("BeginTargetOffsetBottom", "EndTargetOffsetBottom"):
+                    tz = float(st.get("target_offset_z", -35.0)) - 13.0
                     struct.pack_into("<3f", buf, off, 0.0, 0.0, tz)
                     patched_rotators += 1
 

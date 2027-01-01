@@ -37,3 +37,10 @@ For all custom/swapped idol hairstyles (`05_Hair_Face`), ALWAYS follow [docs/HAI
 - 14-file pak contract (`SK_chr_chrXXXX_hair.{uasset,uexp}` + all 4 matched textures `_hair`, `32×256` vertical `_lut`, linear `_sdw`, linear `_ref`).
 - 2-section mesh (`MI_chr_chrXXXX_hair` + inverted-hull `MI_chr_chrXXXX_hair_outline`) with dome-blended smooth anime normals (`50%` smooth + `50%` head-sphere outward).
 - Verify `bone[0] Scale3D == (1.0, 1.0, 1.0)` in cooked `.uexp` and `Import(MaterialInstanceConstant'MI_*')` via UModel `-dump` before testing in-game.
+
+## 4. S4U Camera Tuning & Silent Direct DX11 Render Reference
+
+For all S4U camera tuning (`01_Camera`) and automated silent visual QA, ALWAYS follow [docs/CAMERA_MODDING_SPEC.md](../../docs/CAMERA_MODDING_SPEC.md):
+- Patch all 3 stage-size blocks (`StageL/M/S`) in `S4UCameraConfig.uexp`, bundle `CharacterPartsHeightTable` for low-angle modes, and put diagonal `Roll` angles (`+48°` = head top-left to feet bottom-right) in `FOLLOW MODE` (`TargetInterpConfig` / `UpBackConfig`), never `NoramlConfig`.
+- Use negative `TargetOffsetZ` (`-35` to `-48`) to keep the Center idol occupying 75%–85% of the frame while staying above the stage floor; set `Aperture = 100.0` for full-body sharpness.
+- Run silent background verification via `tools/ue4_mod_cli/bg_capture_launcher.py` (`-dx11 -UseFixedTimeStep -FPS=60`), saving preview clips/screenshots to `tmp/` and 1:1 finals to `output/`, and always terminate the game process in `finally`.
