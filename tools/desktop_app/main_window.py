@@ -562,10 +562,10 @@ class StarlitMakerWindow(QMainWindow):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.stack = QStackedWidget()
-        self.stack.setMinimumWidth(390)
-        self.stack.setMaximumWidth(640)
+        self.stack.setMinimumWidth(460)
+        self.stack.setMaximumWidth(780)
 
-        self.stack.addWidget(self._wrap_scroll(self._build_camera_page()))
+        self.stack.addWidget(self._build_camera_page())
         self.stack.addWidget(self._wrap_scroll(self._build_body_page()))
         self.stack.addWidget(self._wrap_scroll(self._build_physics_page()))
         self.stack.addWidget(self._build_costumes_page())
@@ -575,11 +575,12 @@ class StarlitMakerWindow(QMainWindow):
         self.stack.addWidget(self._build_mods_page())
 
         self.viewport = StarlitGLViewport()
+        self.viewport.setMinimumWidth(360)
         splitter.addWidget(self.stack)
         splitter.addWidget(self.viewport)
-        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([430, 680])
+        splitter.setSizes([560, 520])
 
         mid_lay.addWidget(splitter, 1)
         root_lay.addWidget(mid, 1)
@@ -1475,8 +1476,10 @@ class StarlitMakerWindow(QMainWindow):
     def _build_hair_face_page(self) -> QWidget:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         w = QWidget()
+        w.setMinimumWidth(0)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(8)
@@ -1484,6 +1487,7 @@ class StarlitMakerWindow(QMainWindow):
         # 1. Cross-Idol 35-Hairstyle Swapper + True HSV Hair & Eye Recolor (VRoid-style real PNG baking!)
         t_hr = QLabel("💇 35 位偶像跨角色换发型 & 真·HSV 换发色 / 瞳色")
         t_hr.setObjectName("secTitle")
+        t_hr.setWordWrap(True)
         lay.addWidget(t_hr)
 
         hr_box = QFrame()
@@ -1496,6 +1500,9 @@ class StarlitMakerWindow(QMainWindow):
         swap_row.addWidget(QLabel("套用发型:"))
         self.cross_hair_combo = QComboBox()
         _configure_compact_combo(self.cross_hair_combo, 12)
+        self.cross_hair_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cross_hair_combo.setMinimumContentsLength(10)
+        self.cross_hair_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cross_hair_combo.currentIndexChanged.connect(self._on_cross_hair_changed)
         swap_row.addWidget(self.cross_hair_combo, 1)
         hl.addLayout(swap_row)
@@ -1505,7 +1512,8 @@ class StarlitMakerWindow(QMainWindow):
         hgrid.setSpacing(4)
         for idx, (hk, hm) in enumerate(HAIR_COLOR_PRESETS.items()):
             b = QPushButton(hm["label"])
-            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+            b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             b.clicked.connect(lambda _=False, k=hk: self._apply_real_hair_color(k))
             hgrid.addWidget(b, idx // 4, idx % 4)
         hl.addLayout(hgrid)
@@ -1515,7 +1523,8 @@ class StarlitMakerWindow(QMainWindow):
         egrid.setSpacing(4)
         for idx, (ek, em) in enumerate(EYE_COLOR_PRESETS.items()):
             b = QPushButton(em["label"])
-            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+            b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             b.clicked.connect(lambda _=False, k=ek: self._apply_real_eye_color(k))
             egrid.addWidget(b, idx // 4, idx % 4)
         hl.addLayout(egrid)
@@ -1524,9 +1533,10 @@ class StarlitMakerWindow(QMainWindow):
         skin_row.setSpacing(4)
         for sk, sm in SKIN_TONE_PRESETS.items():
             b = QPushButton(sm["label"])
-            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.setStyleSheet("padding: 4px 5px; font-size: 11px;")
+            b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             b.clicked.connect(lambda _=False, rgb=sm["rgb"]: self._apply_skin_tone(rgb))
-            skin_row.addWidget(b)
+            skin_row.addWidget(b, 1)
         hl.addLayout(skin_row)
 
         blush_row = QHBoxLayout()
@@ -1537,15 +1547,16 @@ class StarlitMakerWindow(QMainWindow):
         blush_row.addWidget(self.chk_tears, 0)
         hl.addLayout(blush_row)
 
-        btn_exp_custom = QPushButton("🔥 导出当前偶像发色/瞳色/妆容贴图包 (UE4路径)")
+        btn_exp_custom = QPushButton("🔥 导出当前偶像发色/瞳色/妆容贴图包")
         btn_exp_custom.setObjectName("cyanBtn")
         btn_exp_custom.clicked.connect(self._export_idol_custom_textures)
         hl.addWidget(btn_exp_custom)
         lay.addWidget(hr_box)
 
         # 2. Unified Hairstyle Wall: 35 Starlit Original Hairs + Koikatsu Modular 4-Layer Hair Wall
-        t_kk = QLabel("🎀 发型库与恋活模块化拼装墙（星耀 35 款原版 + 恋活前/后/侧/呆毛 · 支持多选删除）")
+        t_kk = QLabel("🎀 发型库与模块化拼装墙（35款原版 · 支持多选删除）")
         t_kk.setObjectName("secTitle")
+        t_kk.setWordWrap(True)
         lay.addWidget(t_kk)
 
         kk_box = QFrame()
