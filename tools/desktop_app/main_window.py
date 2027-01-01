@@ -706,20 +706,21 @@ class StarlitMakerWindow(QMainWindow):
         lb = QVBoxLayout(live_box)
         lb.setContentsMargins(10, 10, 10, 10)
         lb.setSpacing(7)
-        lbl_l = QLabel("🎬 S4U Live 除「自动」外 3 个机位独立配置（全员自动切镜）")
+        lbl_l = QLabel("🎬 S4U Live 机位槽位配置（1 固定斜角仰拍 + 1 自动切镜 + 1 舞台全景）")
         lbl_l.setStyleSheet("color: #f472b6; font-weight: 700; font-size: 12px;")
+        lbl_l.setWordWrap(True)
         lb.addWidget(lbl_l)
 
-        tip_l = QLabel("说明：游戏内「自动(AUTO)」走歌曲固定 MV；以下 3 个机位可各自分配不同角度的自动切镜，演出中随时切着看！")
+        tip_l = QLabel("说明：槽位 1 默认为参考图 01/02 的斜角超低仰拍固定机位；槽位 2 保留 1 个自动切镜；槽位 3 为舞台固定全景。")
         tip_l.setWordWrap(True)
         tip_l.setStyleSheet("color: #9ba7c6; font-size: 11px;")
         lb.addWidget(tip_l)
 
         self.cam_slot_combos: dict[str, QComboBox] = {}
         slot_defs = [
-            ("slot_normal", "机位槽 1 · 常规/定点 (Noraml)", "low_angle_auto"),
-            ("slot_follow", "机位槽 2 · 跟随/直拍 (Follow)", "orbit_side_auto"),
-            ("slot_stage", "机位槽 3 · 舞台移动 (Stage)", "closeup_idol"),
+            ("slot_normal", "机位槽 1 · 固定斜角仰拍 (Noraml)", "diagonal_low_fixed"),
+            ("slot_follow", "机位槽 2 · 自动切镜槽 (Follow)", "orbit_side_auto"),
+            ("slot_stage", "机位槽 3 · 舞台全景槽 (Stage)", "stage_fixed_wide"),
         ]
         for skey, sname, default_style in slot_defs:
             row_w = QWidget()
