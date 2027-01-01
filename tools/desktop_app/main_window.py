@@ -689,82 +689,69 @@ class StarlitMakerWindow(QMainWindow):
         btn_apply_cam.clicked.connect(self._on_apply_camera_pak)
         lay.addWidget(btn_apply_cam)
 
-        # ---- Card 1: Live Auto Director (S4UCameraConfig) ----
+        # ---- Card 1: 3 Independent S4U Live Camera Slots (All Auto-Switching!) ----
         live_box = QFrame()
         live_box.setObjectName("cardBox")
         lb = QVBoxLayout(live_box)
         lb.setContentsMargins(10, 10, 10, 10)
-        lb.setSpacing(6)
-        lbl_l = QLabel("🎬 Live 自动导播 / 直拍观感 (S4UCameraConfig)")
+        lb.setSpacing(7)
+        lbl_l = QLabel("🎬 S4U Live 除「自动」外 3 个机位独立配置（全员自动切镜）")
         lbl_l.setStyleSheet("color: #f472b6; font-weight: 700; font-size: 12px;")
         lb.addWidget(lbl_l)
 
-        self._live_cam_preset = "cinematic_landscape"
-        self._live_preset_btns: dict[str, QPushButton] = {}
-        pgrid = QGridLayout()
-        pgrid.setSpacing(5)
-        for idx, (pid, pdata) in enumerate(LIVE_CAMERA_PRESETS.items()):
-            b = QPushButton(pdata["label"])
-            b.setCheckable(True)
-            b.setChecked(pid == self._live_cam_preset)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(lambda _c=False, k=pid: self._select_live_cam_preset(k))
-            self._live_preset_btns[pid] = b
-            pgrid.addWidget(b, idx // 2, idx % 2)
-        lb.addLayout(pgrid)
+        tip_l = QLabel("说明：游戏内「自动(AUTO)」走歌曲固定 MV；以下 3 个机位可各自分配不同角度的自动切镜，演出中随时切着看！")
+        tip_l.setWordWrap(True)
+        tip_l.setStyleSheet("color: #9ba7c6; font-size: 11px;")
+        lb.addWidget(tip_l)
 
-        self.lbl_live_cam_desc = QLabel(LIVE_CAMERA_PRESETS[self._live_cam_preset]["desc"])
-        self.lbl_live_cam_desc.setWordWrap(True)
-        self.lbl_live_cam_desc.setStyleSheet("color: #9ba7c6; font-size: 11px;")
-        lb.addWidget(self.lbl_live_cam_desc)
+        self.cam_slot_combos: dict[str, QComboBox] = {}
+        slot_defs = [
+            ("slot_normal", "机位槽 1 · 常规/定点 (Noraml)", "low_angle_auto"),
+            ("slot_follow", "机位槽 2 · 跟随/直拍 (Follow)", "orbit_side_auto"),
+            ("slot_stage", "机位槽 3 · 舞台移动 (Stage)", "closeup_idol"),
+        ]
+        for skey, sname, default_style in slot_defs:
+            row_w = QWidget()
+            rlay = QVBoxLayout(row_w)
+            rlay.setContentsMargins(0, 2, 0, 2)
+            rlay.setSpacing(3)
+            slbl = QLabel(sname)
+            slbl.setStyleSheet("color: #dbe4ff; font-size: 11px; font-weight: 600;")
+            cb = QComboBox()
+            _configure_compact_combo(cb, 8)
+            for pid, pdata in LIVE_CAMERA_PRESETS.items():
+                cb.addItem(pdata["label"], pid)
+            def_idx = cb.findData(default_style)
+            if def_idx >= 0:
+                cb.setCurrentIndex(def_idx)
+            self.cam_slot_combos[skey] = cb
+            rlay.addWidget(slbl)
+            rlay.addWidget(cb)
+            lb.addWidget(row_w)
 
-        self.sliders["live_pitch_offset"] = SliderRow(
-            "自动切镜仰俯角 Pitch (°)", -35, 30, 1, -8,
-            lambda v: self.state["camera"].__setitem__("live_pitch_offset", v), decimals=0,
-            tooltip="负值=低角度仰拍（-22°舞台仰视），0°=平视，正值=高机位俯拍",
+        self.sliders["live_cut_interval"] = SliderRow(
+            "3 槽位统一自动切镜间隔 (秒)", 1.5, 8.0, 0.5, 3.5,
+            lambda v: self.state["camera"].__setitem__("live_cut_interval", v), decimals=1,
+            tooltip="越小切镜越紧凑有活力（3.0~4.0s 最像自动导播）",
         )
-        self.sliders["live_yaw_scale"] = SliderRow(
-            "自动切镜环绕偏航倍率 Yaw", 0.50, 2.20, 0.05, 1.20,
-            lambda v: self.state["camera"].__setitem__("live_yaw_scale", v), decimals=2,
-            tooltip="越大左右侧拍/3/4背影/大摇臂环绕幅度越大（推荐 1.2~1.85）",
+        self.sliders["live_pitch_bias"] = SliderRow(
+            "全局仰俯角微调 Pitch (°)", -20, 20, 1, 0,
+            lambda v: self.state["camera"].__setitem__("live_pitch_bias", v), decimals=0,
+            tooltip="在各槽位基础角度上整体微调（负值更低仰拍，正值更高俯拍）",
         )
-        self.sliders["live_distance_scale"] = SliderRow(
-            "Live 机位距离倍率", 0.40, 1.50, 0.02, 0.72,
-            lambda v: self.state["camera"].__setitem__("live_distance_scale", v), decimals=2,
-            tooltip="越小离偶像越近（0.72 适合横屏电影感，0.52 适合贴脸特写）",
-        )
-        self.sliders["live_interp_scale"] = SliderRow(
-            "运镜平滑时长倍率", 0.50, 2.50, 0.05, 1.35,
-            lambda v: self.state["camera"].__setitem__("live_interp_scale", v), decimals=2,
-            tooltip="越大推拉摇臂越丝滑，减少急促晃动",
-        )
-        self.sliders["live_random_time_scale"] = SliderRow(
-            "自动切镜停留倍率", 0.50, 2.50, 0.05, 1.35,
-            lambda v: self.state["camera"].__setitem__("live_random_time_scale", v), decimals=2,
-            tooltip="越大单镜头停留时间越长，避免频繁切镜眼花",
+        self.sliders["live_distance_mult"] = SliderRow(
+            "全局机位距离倍率", 0.60, 1.50, 0.05, 1.00,
+            lambda v: self.state["camera"].__setitem__("live_distance_mult", v), decimals=2,
+            tooltip="整体拉近(<1.0)或拉远(>1.0)所有机位",
         )
         self.sliders["live_aperture"] = SliderRow(
-            "Live 景深光圈 (Aperture)", 1.2, 16.0, 0.2, 2.4,
+            "全局景深光圈 (0=按槽位默认)", 0.0, 12.0, 0.2, 0.0,
             lambda v: self.state["camera"].__setitem__("live_aperture", v), decimals=1,
-            tooltip="越小背景虚化越强（推荐 1.6 ~ 2.6）",
+            tooltip="0 = 各槽位使用自身最佳光圈；>0 则统一强制光圈值",
         )
-        self.sliders["live_roll_deg"] = SliderRow(
-            "画面滚转角 Roll (°)", 0, 90, 90, 0,
-            lambda v: self.state["camera"].__setitem__("live_roll_deg", v), decimals=0,
-            tooltip="0° = 横屏正常观感；90° = 竖屏直拍 Fancam",
-        )
-        for k in (
-            "live_pitch_offset",
-            "live_yaw_scale",
-            "live_distance_scale",
-            "live_interp_scale",
-            "live_random_time_scale",
-            "live_aperture",
-            "live_roll_deg",
-        ):
+        for k in ("live_cut_interval", "live_pitch_bias", "live_distance_mult", "live_aperture"):
             lb.addWidget(self.sliders[k])
         lay.addWidget(live_box)
-        self._style_live_preset_buttons()
 
         # ---- Compact Optional Photo Mode Unlock (kept minimal, out of the way) ----
         photo_box = QFrame()
@@ -782,7 +769,7 @@ class StarlitMakerWindow(QMainWindow):
         pb.addLayout(phead)
         lay.addWidget(photo_box)
 
-        # Keep hidden compatibility sliders so card save/load state stays 100% compatible
+        # Hidden compatibility sliders so card save/load stays 100% compatible
         self.sliders["limit_pitch_down"] = SliderRow("最低俯仰角 (°)", -180, 0, 5, -180, lambda v: self._set_cam("limit_pitch_down", v), decimals=0)
         self.sliders["limit_pitch_up"] = SliderRow("最高仰角 (°)", 10, 180, 5, 180, lambda v: self._set_cam("limit_pitch_up", v), decimals=0)
         self.sliders["bottom_limit"] = SliderRow("最低机位高度", -300, 100, 10, -180, lambda v: self._set_cam("bottom_limit", v), decimals=0)
@@ -794,60 +781,27 @@ class StarlitMakerWindow(QMainWindow):
         scroll.setWidget(w)
         return scroll
 
-    def _style_live_preset_buttons(self) -> None:
-        for pid, btn in getattr(self, "_live_preset_btns", {}).items():
-            active = pid == self._live_cam_preset
-            btn.setChecked(active)
-            if active:
-                btn.setStyleSheet(
-                    "QPushButton { background: #3b2248; border: 1px solid #f472b6; color: #ffffff; "
-                    "border-radius: 7px; padding: 5px 6px; font-size: 11px; font-weight: 700; }"
-                )
-            else:
-                btn.setStyleSheet(
-                    "QPushButton { background: #171c2d; border: 1px solid #283352; color: #b4c0dc; "
-                    "border-radius: 7px; padding: 5px 6px; font-size: 11px; font-weight: 600; }"
-                    "QPushButton:hover { border-color: #6b7ba6; color: #ffffff; }"
-                )
-
-    def _select_live_cam_preset(self, preset_id: str) -> None:
-        self._live_cam_preset = preset_id
-        self._style_live_preset_buttons()
-        p = LIVE_CAMERA_PRESETS[preset_id]
-        self.lbl_live_cam_desc.setText(p["desc"])
-        self.sliders["live_pitch_offset"].set_value(p["pitch_offset"])
-        self.sliders["live_yaw_scale"].set_value(p["yaw_scale"])
-        self.sliders["live_distance_scale"].set_value(p["distance_scale"])
-        self.sliders["live_interp_scale"].set_value(p["interp_scale"])
-        self.sliders["live_random_time_scale"].set_value(p["random_time_scale"])
-        if p["aperture"] > 0:
-            self.sliders["live_aperture"].set_value(p["aperture"])
-        self.sliders["live_roll_deg"].set_value(p["roll_deg"])
-
     def _on_apply_camera_pak(self) -> None:
         repak = Path(self.cfg.get("tools", {}).get("repak_exe", ""))
         if not repak.exists():
             repak = self.repo_root / "local_assets" / "tools" / "repak" / "repak.exe"
         retail_tpl = self.repo_root / "local_assets" / "camera_templates" / "retail"
-        p = LIVE_CAMERA_PRESETS[self._live_cam_preset]
+        s_norm = str(self.cam_slot_combos["slot_normal"].currentData())
+        s_foll = str(self.cam_slot_combos["slot_follow"].currentData())
+        s_stag = str(self.cam_slot_combos["slot_stage"].currentData())
         photo_cfg = {
             "disable_close_hide": self.chk_cam_no_hide.isChecked(),
             "pitch_limit": 180.0,
             "limit_bottom": -180.0,
             "zoom_max": 500.0,
-            "default_focal_length": 50.0,
-            "default_aperture": 12.0,
-            "speed_scale": 1.0,
         }
         live_cfg = {
-            "preset": self._live_cam_preset,
-            "pitch_offset": self.sliders["live_pitch_offset"].value(),
-            "yaw_scale": self.sliders["live_yaw_scale"].value(),
-            "roll_deg": self.sliders["live_roll_deg"].value(),
-            "distance_scale": self.sliders["live_distance_scale"].value(),
-            "interp_scale": self.sliders["live_interp_scale"].value(),
-            "random_time_scale": self.sliders["live_random_time_scale"].value(),
-            "focal_scale": p["focal_scale"],
+            "slot_normal": s_norm,
+            "slot_follow": s_foll,
+            "slot_stage": s_stag,
+            "cut_interval_sec": self.sliders["live_cut_interval"].value(),
+            "pitch_bias": self.sliders["live_pitch_bias"].value(),
+            "distance_mult": self.sliders["live_distance_mult"].value(),
             "aperture": self.sliders["live_aperture"].value(),
         }
         try:
@@ -863,12 +817,13 @@ class StarlitMakerWindow(QMainWindow):
             ls = res["live_summary"]
             QMessageBox.information(
                 self,
-                "01 自动切镜实机包已生成 (Pak V4)",
-                f"已成功部署：{res['out_pak']}\n"
-                f"当前预设：{LIVE_CAMERA_PRESETS[self._live_cam_preset]['label']}\n"
-                f"仰俯角 Pitch 偏移：{ls['pitch_offset']:+.0f}° | 环绕偏航 Yaw×{ls['yaw_scale']:.2f} | 距离×{ls['distance_scale']:.2f}\n"
-                f"已修补 {ls['patched_rotators']} 组机位角度 + {ls['patched_count']} 项运镜参数。\n\n"
-                f"点底部【🚀 实机】进 S4U Live 即可直接体验！",
+                "01 三槽位自动切镜包已生成 (Pak V4)",
+                f"已部署：{res['out_pak']}\n\n"
+                f"• 常规/定点槽 → {LIVE_CAMERA_PRESETS[s_norm]['label']}\n"
+                f"• 跟随/直拍槽 → {LIVE_CAMERA_PRESETS[s_foll]['label']}\n"
+                f"• 舞台移动槽 → {LIVE_CAMERA_PRESETS[s_stag]['label']}\n"
+                f"• 自动切镜间隔：{ls['cut_interval_sec']:.1f}s（已修补 {ls['patched_rotators']} 组角度 + {ls['patched_floats']} 项参数）\n\n"
+                f"重启游戏进 S4U Live，切换除「自动」外的 3 个机位即可实时体验 3 种不同角度的自动切镜！",
             )
         except Exception as exc:
             QMessageBox.warning(self, "生成镜头包失败", str(exc))

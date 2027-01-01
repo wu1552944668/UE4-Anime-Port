@@ -1,8 +1,13 @@
 """Binary patcher & Pak V4 builder for Starlit Season S4U Camera configs.
 
-Cleanly patches retail `S4UPhotoModeConfig` (Free/Photo Camera freedom) and
-`S4UCameraConfig` (Live Auto-Director & Fancam cinematics) without requiring UE4Editor,
-and packs into a single conflict-free `zz_01_Camera_P.pak` (Pak V4) + `.sig`.
+In S4U Live, Mode 1 (AUTO) uses each song's hardcoded MV timeline, while the other
+3 live camera slots are driven directly by `S4UCameraConfig.uexp`:
+  - Slot A: `NoramlConfig` (常规/定点) -> now turned into an auto-switching angle slot!
+  - Slot B: `Track/UpBack/Pan/TargetInterp/AllPan/Pendulum` (跟随/追焦) -> multi-angle auto-orbit/closeup!
+  - Slot C: `StageMoveConfig` (舞台移动) -> dynamic crane/sweeping stage camera!
+
+This module patches every struct section independently so all 3 non-AUTO slots in
+S4U Live become distinct, lively auto-switching cameras with dramatically different angles.
 """
 
 from __future__ import annotations
@@ -14,80 +19,119 @@ from pathlib import Path
 from typing import Any
 
 
-LIVE_CAMERA_PRESETS: dict[str, dict[str, Any]] = {
-    "cinematic_landscape": {
-        "label": "🎬 电影级多角度自动切镜",
-        "desc": "均衡平视+微仰拍+侧摇臂 · 丝滑运镜 · 适度浅景深（推荐日常看 Live）",
-        "roll_deg": 0.0,
-        "pitch_offset": -8.0,
-        "yaw_scale": 1.20,
-        "distance_scale": 0.72,
-        "interp_scale": 1.35,
-        "random_time_scale": 1.35,
-        "focal_scale": 1.12,
-        "aperture": 2.4,
-    },
+SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "low_angle_auto": {
         "label": "⬆️ 低角度仰拍自动切镜",
-        "desc": "所有自动切镜整体下压机位（Pitch -22°）· 舞台前排仰视长腿/全身大仰角",
-        "roll_deg": 0.0,
-        "pitch_offset": -22.0,
-        "yaw_scale": 1.25,
-        "distance_scale": 0.62,
-        "interp_scale": 1.30,
-        "random_time_scale": 1.40,
-        "focal_scale": 1.08,
+        "desc": "下压机位 Pitch -22°~-28° · 近距仰拍全身/长腿 · 每 3.5 秒自动换角度",
+        "distance": 460.0,
+        "pitch_front": -20.0,
+        "pitch_bottom": -28.0,
+        "pitch_top": -10.0,
+        "pitch_side": -20.0,
+        "yaw_side": 42.0,
+        "yaw_orbit": 65.0,
+        "focal_up": 0.36,
+        "focal_mid": 0.24,
+        "focal_long": 0.14,
         "aperture": 2.2,
+        "interp_time": 4.5,
+        "random_time": 3.5,
+        "roll_deg": 0.0,
     },
     "orbit_side_auto": {
         "label": "🔄 大幅度环绕侧拍切镜",
-        "desc": "大幅扩展左右偏航角（Yaw×1.85）· 侧脸/3/4背影/大摇臂环绕自动切换",
+        "desc": "大幅扩展左右偏航 ±55°~±110° · 侧颜/3/4背影/摇臂大环绕自动切换",
+        "distance": 420.0,
+        "pitch_front": -8.0,
+        "pitch_bottom": -18.0,
+        "pitch_top": 12.0,
+        "pitch_side": -10.0,
+        "yaw_side": 62.0,
+        "yaw_orbit": 105.0,
+        "focal_up": 0.34,
+        "focal_mid": 0.22,
+        "focal_long": 0.12,
+        "aperture": 2.4,
+        "interp_time": 5.5,
+        "random_time": 3.5,
         "roll_deg": 0.0,
-        "pitch_offset": -6.0,
-        "yaw_scale": 1.85,
-        "distance_scale": 0.78,
-        "interp_scale": 1.50,
-        "random_time_scale": 1.30,
-        "focal_scale": 1.05,
-        "aperture": 2.6,
     },
     "closeup_idol": {
         "label": "💃 贴脸近景特写切镜",
-        "desc": "近距离特写追焦 · 强背景虚化（F1.6）· 慢切镜专注看单人表情与细节",
+        "desc": "超近距特写（距离 260~340）· 强背景虚化 F1.5 · 专注偶像表情与舞姿",
+        "distance": 300.0,
+        "pitch_front": -4.0,
+        "pitch_bottom": -12.0,
+        "pitch_top": 6.0,
+        "pitch_side": -6.0,
+        "yaw_side": 28.0,
+        "yaw_orbit": 45.0,
+        "focal_up": 0.44,
+        "focal_mid": 0.30,
+        "focal_long": 0.18,
+        "aperture": 1.5,
+        "interp_time": 4.0,
+        "random_time": 4.0,
         "roll_deg": 0.0,
-        "pitch_offset": -4.0,
-        "yaw_scale": 0.85,
-        "distance_scale": 0.52,
-        "interp_scale": 1.25,
-        "random_time_scale": 1.55,
-        "focal_scale": 1.30,
-        "aperture": 1.6,
+    },
+    "cinematic_crane": {
+        "label": "🎬 电影级大摇臂巡航切镜",
+        "desc": "中近距丝滑大摇臂推拉 · 兼顾单人特写与 5 人舞台队形层次感",
+        "distance": 620.0,
+        "pitch_front": -6.0,
+        "pitch_bottom": -14.0,
+        "pitch_top": 14.0,
+        "pitch_side": -8.0,
+        "yaw_side": 45.0,
+        "yaw_orbit": 75.0,
+        "focal_up": 0.32,
+        "focal_mid": 0.18,
+        "focal_long": 0.10,
+        "aperture": 2.6,
+        "interp_time": 6.5,
+        "random_time": 4.2,
+        "roll_deg": 0.0,
     },
     "high_stage_auto": {
         "label": "⬇️ 高机位俯拍全景切镜",
-        "desc": "拉高俯视角（Pitch +18°）· 演唱会二楼看台俯拍 5 人队形与完整舞台灯光",
-        "roll_deg": 0.0,
-        "pitch_offset": 18.0,
-        "yaw_scale": 1.35,
-        "distance_scale": 1.08,
-        "interp_scale": 1.35,
-        "random_time_scale": 1.45,
-        "focal_scale": 0.92,
+        "desc": "演唱会二楼看台俯拍（Pitch +18°~+28°）· 纵览 5 人走位与灯光",
+        "distance": 880.0,
+        "pitch_front": 18.0,
+        "pitch_bottom": 10.0,
+        "pitch_top": 28.0,
+        "pitch_side": 18.0,
+        "yaw_side": 48.0,
+        "yaw_orbit": 75.0,
+        "focal_up": 0.28,
+        "focal_mid": 0.16,
+        "focal_long": 0.08,
         "aperture": 4.0,
+        "interp_time": 6.0,
+        "random_time": 4.5,
+        "roll_deg": 0.0,
     },
     "vertical_fancam": {
         "label": "📱 竖屏 Fancam 直拍切镜",
-        "desc": "Roll=90° 竖屏构图 + 微仰拍近景 · 专为竖屏录屏直拍打造",
-        "roll_deg": 90.0,
-        "pitch_offset": -10.0,
-        "yaw_scale": 1.10,
-        "distance_scale": 0.68,
-        "interp_scale": 1.25,
-        "random_time_scale": 1.30,
-        "focal_scale": 1.15,
+        "desc": "Roll=90° 竖屏构图 + 微仰拍近景 · 适合竖屏录屏直拍",
+        "distance": 360.0,
+        "pitch_front": -10.0,
+        "pitch_bottom": -18.0,
+        "pitch_top": 6.0,
+        "pitch_side": -12.0,
+        "yaw_side": 35.0,
+        "yaw_orbit": 55.0,
+        "focal_up": 0.34,
+        "focal_mid": 0.20,
+        "focal_long": 0.11,
         "aperture": 2.2,
+        "interp_time": 5.0,
+        "random_time": 3.8,
+        "roll_deg": 90.0,
     },
 }
+
+# Backwards-compatible alias
+LIVE_CAMERA_PRESETS = SLOT_ANGLE_STYLES
 
 
 def parse_uasset_names(uasset_bytes: bytes) -> list[str]:
@@ -95,7 +139,7 @@ def parse_uasset_names(uasset_bytes: bytes) -> list[str]:
     off = 20
     cv_cnt, = struct.unpack_from("<i", uasset_bytes, off)
     off += 4 + cv_cnt * 20
-    off += 4  # TotalHeaderSize
+    off += 4
     flen, = struct.unpack_from("<i", uasset_bytes, off)
     off += 4 + (flen if flen >= 0 else (-flen) * 2)
     _pkg_flags, name_cnt, name_off = struct.unpack_from("<Iii", uasset_bytes, off)
@@ -110,13 +154,13 @@ def parse_uasset_names(uasset_bytes: bytes) -> list[str]:
         else:
             s = uasset_bytes[p : p + (-slen) * 2 - 2].decode("utf-16le", errors="replace")
             p += (-slen) * 2
-        p += 4  # FName hash
+        p += 4
         names.append(s)
     return names
 
 
 def scan_float_properties(uasset_bytes: bytes, uexp_bytes: bytes) -> list[tuple[str, float, int]]:
-    """Locate every tagged FloatProperty (name, value, byte_offset_in_uexp) safely via FName table."""
+    """Locate every tagged FloatProperty (name, value, byte_offset_in_uexp)."""
     names = parse_uasset_names(uasset_bytes)
     results: list[tuple[str, float, int]] = []
     idx = 0
@@ -135,24 +179,71 @@ def scan_float_properties(uasset_bytes: bytes, uexp_bytes: bytes) -> list[tuple[
     return results
 
 
+def _scan_sectioned_props(
+    uasset_bytes: bytes,
+    uexp_bytes: bytes,
+) -> list[tuple[str, str, str, Any, int]]:
+    """Walk S4UCameraConfig.uexp sequentially tracking which parent StructProperty section we are in.
+
+    Returns list of (section_name, prop_name, prop_kind, value, offset).
+    """
+    names = parse_uasset_names(uasset_bytes)
+    section_names = {
+        "NoramlConfig",
+        "TrackConfig",
+        "UpBackConfig",
+        "PanConfig",
+        "TargetInterpConfig",
+        "AllPanConfig",
+        "PendulumConfig",
+        "StageMoveConfig",
+        "RandomizeConfig",
+    }
+    cur_section = "Root"
+    out: list[tuple[str, str, str, Any, int]] = []
+    idx = 0
+    end = len(uexp_bytes)
+    while idx + 25 <= end:
+        n_idx, n_num, t_idx, t_num = struct.unpack_from("<iiii", uexp_bytes, idx)
+        if 0 <= n_idx < len(names) and 0 <= t_idx < len(names) and n_num == 0 and t_num == 0:
+            pname, tname = names[n_idx], names[t_idx]
+            if tname == "StructProperty":
+                vsz, aidx, st_idx, st_num = struct.unpack_from("<iiii", uexp_bytes, idx + 16)
+                if aidx == 0 and st_num == 0 and 0 <= st_idx < len(names):
+                    stname = names[st_idx]
+                    if pname in section_names:
+                        cur_section = pname
+                        idx += 49
+                        continue
+                    if stname in ("Vector", "Rotator") and vsz == 12 and idx + 61 <= end:
+                        x, y, z = struct.unpack_from("<3f", uexp_bytes, idx + 49)
+                        out.append((cur_section, pname, stname, (x, y, z), idx + 49))
+                        idx += 61
+                        continue
+            elif tname == "FloatProperty":
+                vsz, aidx = struct.unpack_from("<ii", uexp_bytes, idx + 16)
+                if vsz == 4 and aidx == 0 and idx + 29 <= end and uexp_bytes[idx + 24] == 0:
+                    val, = struct.unpack_from("<f", uexp_bytes, idx + 25)
+                    out.append((cur_section, pname, "float", val, idx + 25))
+                    idx += 29
+                    continue
+        idx += 1
+    return out
+
+
 def patch_photo_mode_uexp(
     uasset_bytes: bytes,
     uexp_bytes: bytes,
     photo_cfg: dict[str, Any],
 ) -> tuple[bytes, dict[str, float]]:
-    """Patch S4UPhotoModeConfig.uexp with free-camera bounds, speeds, and lens settings."""
+    """Patch S4UPhotoModeConfig.uexp with free-camera bounds."""
     buf = bytearray(uexp_bytes)
     props = scan_float_properties(uasset_bytes, uexp_bytes)
-
-    speed_mult = float(photo_cfg.get("speed_scale", 1.0))
-    limit_bottom = float(photo_cfg.get("limit_bottom", -180.0))
-    pitch_limit = float(photo_cfg.get("pitch_limit", 180.0))
-    zoom_max = float(photo_cfg.get("zoom_max", 500.0))
-    focal_len = float(photo_cfg.get("default_focal_length", 50.0))
-    aperture = float(photo_cfg.get("default_aperture", 12.0))
     hide_dist = 0.0 if photo_cfg.get("disable_close_hide", True) else 60.0
-
-    direct_overrides: dict[str, float] = {
+    pitch_limit = float(photo_cfg.get("pitch_limit", 180.0))
+    limit_bottom = float(photo_cfg.get("limit_bottom", -180.0))
+    zoom_max = float(photo_cfg.get("zoom_max", 500.0))
+    direct = {
         "HiddenCharaDistanceXY": hide_dist,
         "LimitYaw": 360.0,
         "LimitPitchUp": abs(pitch_limit),
@@ -163,47 +254,13 @@ def patch_photo_mode_uexp(
         "FreeMoveLimitHeight": 5000.0,
         "CameraLocationLimitBottom": limit_bottom,
         "CameraTargetLimitBottom": limit_bottom,
-        "DefaultFreeFocalLength": max(18.0, min(120.0, focal_len)),
-        "DefaultFreeAperture": max(1.2, min(22.0, aperture)),
     }
-    vel_keys = {
-        "TargetMoveVelocity",
-        "CameraMoveRotationVelocity",
-        "CameraRollVelocity",
-        "CameraZoomVelocity",
-    }
-
     applied: dict[str, float] = {}
     for name, orig_val, offset in props:
-        new_val = orig_val
-        if name in direct_overrides:
-            new_val = direct_overrides[name]
-        elif name in vel_keys:
-            new_val = max(5.0, orig_val * speed_mult)
-        struct.pack_into("<f", buf, offset, float(new_val))
-        applied[name] = round(float(new_val), 3)
-
+        val = direct.get(name, orig_val)
+        struct.pack_into("<f", buf, offset, float(val))
+        applied[name] = round(float(val), 3)
     return bytes(buf), applied
-
-
-def scan_rotator_properties(uasset_bytes: bytes, uexp_bytes: bytes) -> list[tuple[str, tuple[float, float, float], int]]:
-    """Locate every tagged StructProperty(Rotator) (name, (pitch, yaw, roll), byte_offset_in_uexp)."""
-    names = parse_uasset_names(uasset_bytes)
-    results: list[tuple[str, tuple[float, float, float], int]] = []
-    idx = 0
-    end = len(uexp_bytes)
-    while idx + 61 <= end:
-        n_idx, n_num, t_idx, t_num = struct.unpack_from("<iiii", uexp_bytes, idx)
-        if 0 <= n_idx < len(names) and 0 <= t_idx < len(names) and n_num == 0 and t_num == 0:
-            if names[t_idx] == "StructProperty":
-                vsz, arr_idx, st_idx, st_num = struct.unpack_from("<iiii", uexp_bytes, idx + 16)
-                if vsz == 12 and arr_idx == 0 and st_num == 0 and 0 <= st_idx < len(names) and names[st_idx] == "Rotator":
-                    p, y, r = struct.unpack_from("<3f", uexp_bytes, idx + 49)
-                    results.append((names[n_idx], (p, y, r), idx + 49))
-                    idx += 61
-                    continue
-        idx += 1
-    return results
 
 
 def patch_live_camera_uexp(
@@ -211,96 +268,172 @@ def patch_live_camera_uexp(
     uexp_bytes: bytes,
     live_cfg: dict[str, Any],
 ) -> tuple[bytes, dict[str, Any]]:
-    """Patch S4UCameraConfig.uexp (StageS/StageM/StageL) angles, distances, timing, and bokeh."""
-    preset_id = str(live_cfg.get("preset", "cinematic_landscape"))
-    if preset_id == "retail_vanilla":
-        return uexp_bytes, {"preset": "retail_vanilla", "patched_count": 0}
+    """Patch all 3 S4U Live non-AUTO camera slots independently with distinct auto-switching angles!
+
+    - `slot_normal` -> `NoramlConfig` + `Normal*RandomTime`
+    - `slot_follow` -> `TrackConfig` / `UpBackConfig` / `PanConfig` / `TargetInterpConfig` / `AllPanConfig` / `PendulumConfig` + `Follow*RandomTime`
+    - `slot_stage`  -> `StageMoveConfig`
+    """
+    s_normal_id = str(live_cfg.get("slot_normal", "low_angle_auto"))
+    s_follow_id = str(live_cfg.get("slot_follow", "orbit_side_auto"))
+    s_stage_id = str(live_cfg.get("slot_stage", "closeup_idol"))
+
+    st_normal = SLOT_ANGLE_STYLES.get(s_normal_id, SLOT_ANGLE_STYLES["low_angle_auto"])
+    st_follow = SLOT_ANGLE_STYLES.get(s_follow_id, SLOT_ANGLE_STYLES["orbit_side_auto"])
+    st_stage = SLOT_ANGLE_STYLES.get(s_stage_id, SLOT_ANGLE_STYLES["closeup_idol"])
+
+    # Global fine-tune multipliers from sliders
+    pitch_bias = float(live_cfg.get("pitch_bias", 0.0))
+    dist_mult = max(0.5, min(1.8, float(live_cfg.get("distance_mult", 1.0))))
+    cut_time = max(1.5, min(10.0, float(live_cfg.get("cut_interval_sec", 3.5))))
+    aperture_override = float(live_cfg.get("aperture", 0.0))
 
     buf = bytearray(uexp_bytes)
-    props = scan_float_properties(uasset_bytes, uexp_bytes)
-    rotators = scan_rotator_properties(uasset_bytes, uexp_bytes)
-
-    roll_deg = float(live_cfg.get("roll_deg", 0.0))
-    pitch_offset = max(-45.0, min(40.0, float(live_cfg.get("pitch_offset", -8.0))))
-    yaw_scale = max(0.40, min(2.50, float(live_cfg.get("yaw_scale", 1.20))))
-    dist_scale = max(0.35, min(2.0, float(live_cfg.get("distance_scale", 0.72))))
-    interp_scale = max(0.40, min(3.0, float(live_cfg.get("interp_scale", 1.35))))
-    rand_scale = max(0.40, min(3.0, float(live_cfg.get("random_time_scale", 1.35))))
-    focal_scale = max(0.70, min(1.60, float(live_cfg.get("focal_scale", 1.12))))
-    aperture_val = float(live_cfg.get("aperture", 2.4))
+    entries = _scan_sectioned_props(uasset_bytes, uexp_bytes)
 
     roll_names = {
-        "BeginRollRight",
-        "EndRollRight",
-        "EndRollRigtht",  # Bandai typo in retail asset!
-        "BeginRollLeft",
-        "EndRollLeft",
-        "BeginRollTop",
-        "EndRollTop",
-        "BeginRollBottom",
-        "EndRollBottom",
-    }
-    dist_names = {"Distance", "UpDistance", "BackDistance"}
-    interp_names = {"InterpTime", "SubTargetInterpTime", "TargetTrackingTime", "ZoomInterpTime"}
-    focal_names = {"UpFocalLengthRate", "MiddleFocalLengthRate", "LongFocalLengthRate"}
-    angle_rot_names = {
-        "FrontAngle",
-        "TopAngle",
-        "BottomAngle",
-        "RightAngle",
-        "LeftAngle",
-        "RotateTop",
-        "RotateBottom",
-        "RotateRight",
-        "RotateLeft",
-        "MoveRotateInRight",
-        "MoveRotateInLeft",
+        "BeginRollRight", "EndRollRight", "EndRollRigtht",
+        "BeginRollLeft", "EndRollLeft",
+        "BeginRollTop", "EndRollTop",
+        "BeginRollBottom", "EndRollBottom",
     }
 
-    patched = 0
-    for name, orig_val, offset in props:
-        new_val: float | None = None
-        if name in roll_names:
-            new_val = roll_deg
-        elif name in dist_names and orig_val > 1.0:
-            new_val = max(35.0, orig_val * dist_scale)
-        elif name in interp_names and orig_val > 0.01:
-            new_val = max(0.08, orig_val * interp_scale)
-        elif name.endswith("RandomTime") and orig_val > 0.01:
-            new_val = max(0.5, orig_val * rand_scale)
-        elif name in focal_names and orig_val > 0.005:
-            new_val = max(0.02, min(0.85, orig_val * focal_scale))
-        elif name == "Aperture" and aperture_val > 0.0:
-            new_val = max(1.2, min(16.0, aperture_val))
-        elif name in ("RotateTopPitch", "RotateBottomPitch"):
-            new_val = max(-60.0, min(60.0, orig_val + pitch_offset))
-        elif name in ("RotateLeftYaw", "RotateRightYaw"):
-            new_val = max(-165.0, min(165.0, orig_val * yaw_scale))
+    patched_floats = 0
+    patched_rotators = 0
 
-        if new_val is not None:
-            struct.pack_into("<f", buf, offset, float(new_val))
-            patched += 1
+    for sec, pname, pkind, val, off in entries:
+        if sec == "NoramlConfig":
+            st = st_normal
+            if pkind == "float":
+                nv: float | None = None
+                if pname == "Distance":
+                    nv = max(180.0, st["distance"] * dist_mult)
+                elif pname == "UpFocalLengthRate":
+                    nv = st["focal_up"]
+                elif pname == "MiddleFocalLengthRate":
+                    nv = st["focal_mid"]
+                elif pname == "LongFocalLengthRate":
+                    nv = st["focal_long"]
+                elif pname == "Aperture":
+                    nv = aperture_override if aperture_override > 0 else st["aperture"]
+                if nv is not None:
+                    struct.pack_into("<f", buf, off, float(nv))
+                    patched_floats += 1
+            elif pkind == "Rotator":
+                p, y, r = val
+                np_, ny_, nr_ = p, y, st["roll_deg"]
+                if pname == "FrontAngle":
+                    np_, ny_ = st["pitch_front"] + pitch_bias, 0.0
+                elif pname == "BottomAngle":
+                    np_, ny_ = st["pitch_bottom"] + pitch_bias, 0.0
+                elif pname == "TopAngle":
+                    np_, ny_ = st["pitch_top"] + pitch_bias, 0.0
+                elif pname == "RightAngle":
+                    np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_side"]
+                elif pname == "LeftAngle":
+                    np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_side"]
+                struct.pack_into("<3f", buf, off, float(np_), float(ny_), float(nr_))
+                patched_rotators += 1
 
-    patched_rot = 0
-    for name, (p, y, r), offset in rotators:
-        if name in angle_rot_names:
-            new_p = max(-55.0, min(55.0, p + pitch_offset))
-            new_y = max(-165.0, min(165.0, y * yaw_scale))
-            struct.pack_into("<3f", buf, offset, float(new_p), float(new_y), float(r))
-            patched_rot += 1
+        elif sec in ("TrackConfig", "UpBackConfig", "PanConfig", "TargetInterpConfig", "AllPanConfig", "PendulumConfig"):
+            st = st_follow
+            if pkind == "float":
+                nv = None
+                if pname == "Distance":
+                    base_d = st["distance"]
+                    if sec == "PendulumConfig":
+                        base_d = st["distance"] * 1.15
+                    elif sec in ("PanConfig", "TargetInterpConfig", "AllPanConfig"):
+                        base_d = st["distance"] * 0.85
+                    nv = max(180.0, base_d * dist_mult)
+                elif pname == "UpDistance":
+                    nv = max(55.0, 65.0 * dist_mult)
+                elif pname == "BackDistance":
+                    nv = max(200.0, st["distance"] * 0.75 * dist_mult)
+                elif pname == "InterpTime":
+                    nv = 0.35 if sec == "TargetInterpConfig" else st["interp_time"]
+                elif pname in roll_names:
+                    nv = st["roll_deg"]
+                elif pname == "Aperture":
+                    nv = aperture_override if aperture_override > 0 else st["aperture"]
+                elif pname == "UpFocalLengthRate":
+                    nv = st["focal_up"]
+                elif pname == "MiddleFocalLengthRate":
+                    nv = st["focal_mid"]
+                elif pname == "RotateRightYaw":
+                    nv = -st["yaw_orbit"] * 0.65
+                elif pname == "RotateLeftYaw":
+                    nv = st["yaw_orbit"] * 0.65
+                elif pname == "RotateTopPitch":
+                    nv = st["pitch_top"] + pitch_bias
+                elif pname == "RotateBottomPitch":
+                    nv = st["pitch_bottom"] + pitch_bias
+                if nv is not None:
+                    struct.pack_into("<f", buf, off, float(nv))
+                    patched_floats += 1
+            elif pkind == "Rotator":
+                p, y, r = val
+                np_, ny_, nr_ = p, y, st["roll_deg"]
+                if pname == "RotateRight":
+                    np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_side"]
+                elif pname == "RotateLeft":
+                    np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_side"]
+                elif pname == "MoveRotateInRight":
+                    np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_orbit"]
+                elif pname == "MoveRotateInLeft":
+                    np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_orbit"]
+                elif pname == "RotateTop":
+                    np_, ny_ = st["pitch_front"] + pitch_bias, 0.0
+                elif pname == "RotateBottom":
+                    np_, ny_ = st["pitch_bottom"] + pitch_bias, 180.0
+                struct.pack_into("<3f", buf, off, float(np_), float(ny_), float(nr_))
+                patched_rotators += 1
+
+        elif sec == "StageMoveConfig":
+            st = st_stage
+            if pkind == "float":
+                nv = None
+                if pname == "Distance":
+                    nv = max(220.0, st["distance"] * dist_mult)
+                elif pname == "InterpTime":
+                    nv = max(3.5, st["interp_time"])
+                elif pname == "MoveDistance":
+                    nv = max(350.0, st["distance"] * 1.45)
+                elif pname == "UpFocalLengthRate":
+                    nv = st["focal_up"]
+                elif pname == "MiddleFocalLengthRate":
+                    nv = st["focal_mid"]
+                elif pname == "Aperture":
+                    nv = aperture_override if aperture_override > 0 else st["aperture"]
+                if nv is not None:
+                    struct.pack_into("<f", buf, off, float(nv))
+                    patched_floats += 1
+            elif pkind == "Vector":
+                # Shift StageMove target height slightly according to pitch_front so low/high angles feel dramatic
+                x, y, z = val
+                if pname in ("TargetOffsetRtoL", "TargetOffsetLtoR"):
+                    nz = max(-60.0, min(90.0, z + (st["pitch_front"] + pitch_bias) * 1.5))
+                    struct.pack_into("<3f", buf, off, float(x), float(y), float(nz))
+                    patched_rotators += 1
+
+        elif sec == "RandomizeConfig":
+            if pkind == "float" and pname.endswith("RandomTime"):
+                # Shorten/unify auto-cut interval across ALL 3 slots so every slot feels like dynamic Auto-Director!
+                struct.pack_into("<f", buf, off, float(cut_time))
+                patched_floats += 1
+
+        elif sec == "Root":
+            if pkind == "float" and pname == "TargetTrackingTime":
+                struct.pack_into("<f", buf, off, 0.25)
+                patched_floats += 1
 
     return bytes(buf), {
-        "preset": preset_id,
-        "patched_count": patched,
-        "patched_rotators": patched_rot,
-        "pitch_offset": pitch_offset,
-        "yaw_scale": yaw_scale,
-        "roll_deg": roll_deg,
-        "distance_scale": dist_scale,
-        "interp_scale": interp_scale,
-        "random_time_scale": rand_scale,
-        "focal_scale": focal_scale,
-        "aperture": aperture_val,
+        "slot_normal": s_normal_id,
+        "slot_follow": s_follow_id,
+        "slot_stage": s_stage_id,
+        "patched_floats": patched_floats,
+        "patched_rotators": patched_rotators,
+        "cut_interval_sec": cut_time,
     }
 
 
@@ -312,7 +445,7 @@ def build_camera_master_pak(
     live_cfg: dict[str, Any],
     archive_old_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Build ONE clean Pak V4 `~mods/01_Camera/zz_01_Camera_P.pak` + `.sig` and archive conflicting old camera paks."""
+    """Build ONE clean Pak V4 `~mods/01_Camera/zz_01_Camera_P.pak` + `.sig`."""
     s4u_src = retail_template_dir / "StarlitSeason" / "Content" / "Config" / "S4U"
     photo_ua = s4u_src / "S4UPhotoModeConfig.uasset"
     photo_ue = s4u_src / "S4UPhotoModeConfig.uexp"
@@ -327,14 +460,12 @@ def build_camera_master_pak(
     out_pak = cam_mods_dir / "zz_01_Camera_P.pak"
     out_sig = cam_mods_dir / "zz_01_Camera_P.sig"
 
-    # Find valid .sig template before archiving old paks
     sig_src: Path | None = None
     for cand in [out_sig, *cam_mods_dir.glob("*.sig"), *mods_dir.rglob("*.sig")]:
         if cand.exists() and cand.stat().st_size > 0:
             sig_src = cand
             break
 
-    # Patch PhotoMode & Live Camera assets
     photo_ua_b = photo_ua.read_bytes()
     photo_ue_b = photo_ue.read_bytes()
     patched_photo_ue, photo_summary = patch_photo_mode_uexp(photo_ua_b, photo_ue_b, photo_cfg)
@@ -343,7 +474,6 @@ def build_camera_master_pak(
     cam_ue_b = cam_ue.read_bytes()
     patched_cam_ue, live_summary = patch_live_camera_uexp(cam_ua_b, cam_ue_b, live_cfg)
 
-    # Stage into temp dir
     stage_dir = retail_template_dir.parent / "_camera_stage"
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
@@ -352,10 +482,8 @@ def build_camera_master_pak(
 
     (dst_s4u / "S4UPhotoModeConfig.uasset").write_bytes(photo_ua_b)
     (dst_s4u / "S4UPhotoModeConfig.uexp").write_bytes(patched_photo_ue)
-    include_live = str(live_cfg.get("preset", "cinematic_landscape")) != "retail_vanilla"
-    if include_live:
-        (dst_s4u / "S4UCameraConfig.uasset").write_bytes(cam_ua_b)
-        (dst_s4u / "S4UCameraConfig.uexp").write_bytes(patched_cam_ue)
+    (dst_s4u / "S4UCameraConfig.uasset").write_bytes(cam_ua_b)
+    (dst_s4u / "S4UCameraConfig.uexp").write_bytes(patched_cam_ue)
 
     tmp_pak = cam_mods_dir / ".zz_01_Camera_P.building.pak"
     if tmp_pak.exists():
@@ -376,7 +504,6 @@ def build_camera_master_pak(
     if sig_src and sig_src.resolve() != out_sig.resolve():
         shutil.copy2(sig_src, out_sig)
 
-    # Archive any old conflicting camera paks in 01_Camera/
     archived: list[str] = []
     if archive_old_dir is not None:
         archive_old_dir.mkdir(parents=True, exist_ok=True)
@@ -402,7 +529,6 @@ def build_camera_master_pak(
         "out_pak": str(out_pak),
         "out_sig": str(out_sig),
         "pak_bytes": out_pak.stat().st_size,
-        "include_live": include_live,
         "photo_summary": photo_summary,
         "live_summary": live_summary,
         "archived_old": archived,
