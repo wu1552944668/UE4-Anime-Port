@@ -425,29 +425,39 @@ class SilentBackgroundGameSession:
             except OSError:
                 pass
 
-        # 1. Wait for Title Screen (BP_TitleStateTop_C), then click PRESS ANY BUTTON
-        self._wait_ue4_state("title_top", timeout=35.0)
+        # 1. Wait for Title Screen (BP_TitleStateTop_C), then click PRESS ANY BUTTON until top_menu appears
+        self._wait_ue4_state("title_top", timeout=60.0)
         time.sleep(2.5)
-        self.send_commands(["push_back", "click 0.50 0.55"])
+        for _ in range(3):
+            self.send_commands(["push_back", "click 0.50 0.55"])
+            if self._wait_ue4_state("top_menu", timeout=15.0):
+                break
+        if self._read_ue4_state() != "top_menu":
+            raise RuntimeError(f"Failed to enter top_menu (current state={self._read_ue4_state()})")
 
-        # 2. Wait for TOP MENU (BP_TitleStateMain_C) + S4U preset injection, then click STAGE FOR YOU!
-        self._wait_ue4_state("top_menu", timeout=25.0)
+        # 2. On TOP MENU (BP_TitleStateMain_C), click dead-center of STAGE FOR YOU! (x=0.27, y=0.425)
+        time.sleep(4.0)
+        for ry in (0.425, 0.445, 0.410):
+            self.send_commands([f"dblclick 0.27 {ry:.3f}"])
+            if self._wait_ue4_state("s4u_menu", timeout=12.0):
+                break
+        if self._read_ue4_state() != "s4u_menu":
+            raise RuntimeError(f"Failed to enter s4u_menu (current state={self._read_ue4_state()})")
+
+        # 3. Inside S4U Menu, press [E] LIVE >> -> [E] START >> until live_stage spawns
+        time.sleep(4.5)
+        reached_live = False
+        for _ in range(3):
+            self.send_commands(["dblclick 0.095 0.695"])
+            time.sleep(3.5)
+            self.send_commands(["dblclick 0.090 0.860"])
+            if self._wait_ue4_state("live_stage", timeout=30.0):
+                reached_live = True
+                break
+            time.sleep(1.5)
+        if not reached_live:
+            raise RuntimeError(f"Failed to enter live_stage (current state={self._read_ue4_state()})")
         time.sleep(2.5)
-        self.send_commands(["dblclick 0.27 0.460"])
-
-        # 3. Wait for S4U Menu (S4UMenuManager), then click [E] LIVE >> -> [E] START >>
-        if not self._wait_ue4_state("s4u_menu", timeout=25.0):
-            # Retry click once if TOP MENU fade was still finishing
-            self.send_commands(["dblclick 0.27 0.460"])
-            self._wait_ue4_state("s4u_menu", timeout=20.0)
-        time.sleep(3.5)
-        self.send_commands(["dblclick 0.095 0.695", "wait 250", "key 0x45"])
-        time.sleep(3.0)
-        self.send_commands(["dblclick 0.090 0.860", "wait 250", "key 0x45"])
-
-        # 4. Wait until Live Stage finishes NOW LOADING (LiveCameraActor spawned!)
-        self._wait_ue4_state("live_stage", timeout=30.0)
-        time.sleep(2.0)
 
         if hide_hud:
             self.send_commands(["key 0x20"])

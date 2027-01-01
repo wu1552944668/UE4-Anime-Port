@@ -22,25 +22,25 @@ from typing import Any
 SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "diagonal_low_fixed": {
         "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 绝对防钻地)",
-        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=-48° + Pitch -18° + 距235 + TargetOffsetZ=+18（数学保证高于地板+31cm零遮挡）",
+        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48°（头左上/脚右下）+ Pitch -19° + 广角 Zoom=0.14 + 防钻地偏移",
         "fixed": True,
         "use_low_height_table": True,
-        "distance": 235.0,
-        "pitch_front": -18.0,
-        "pitch_bottom": -18.0,
-        "pitch_top": -18.0,
-        "pitch_side": -18.0,
-        "yaw_fixed": 18.0,
+        "distance": 240.0,
+        "pitch_front": -19.0,
+        "pitch_bottom": -19.0,
+        "pitch_top": -19.0,
+        "pitch_side": -19.0,
+        "yaw_fixed": 20.0,
         "yaw_side": 42.0,
         "yaw_orbit": 135.0,
-        "focal_up": 0.56,
-        "focal_mid": 0.36,
+        "focal_up": 0.42,
+        "focal_mid": 0.34,
         "focal_long": 0.16,
         "aperture": 100.0,
         "interp_time": 999.0,
         "random_time": 999.0,
-        "roll_deg": -48.0,
-        "target_offset_z": 18.0,
+        "roll_deg": 48.0,
+        "target_offset_z": 12.0,
     },
     "stage_fixed_wide": {
         "label": "🎯 舞台全景固定机位",
@@ -91,7 +91,7 @@ SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
         "pitch_side": -18.0,
         "yaw_side": 42.0,
         "yaw_orbit": 135.0,
-        "focal_up": 0.58,
+        "focal_up": 0.42,
         "focal_mid": 0.36,
         "focal_long": 0.16,
         "aperture": 100.0,
@@ -393,9 +393,9 @@ def patch_live_camera_uexp(
                 nv = None
                 if pname == "Distance":
                     if sec == "TrackConfig":
-                        base_d = 225.0
+                        base_d = 300.0
                     elif sec == "PendulumConfig":
-                        base_d = 360.0
+                        base_d = 420.0
                     elif sec == "PanConfig":
                         base_d = 205.0
                     elif sec == "AllPanConfig":
@@ -419,21 +419,21 @@ def patch_live_camera_uexp(
                 elif pname == "Aperture":
                     nv = aperture_override if aperture_override > 0 else st["aperture"]
                 elif pname == "UpFocalLengthRate":
-                    nv = 0.56 if sec == "TrackConfig" else st["focal_up"]
+                    nv = 0.34 if sec == "TrackConfig" else st["focal_up"]
                 elif pname == "MiddleFocalLengthRate":
-                    nv = 0.34 if sec == "TrackConfig" else st["focal_mid"]
+                    nv = 0.22 if sec == "TrackConfig" else st["focal_mid"]
                 elif pname in ("BeginZoom", "EndZoom"):
-                    nv = 0.24
+                    nv = 0.14
                 elif pname in ("BeginZoomRate", "EndZoomRate"):
-                    nv = 0.26
+                    nv = 0.22
                 elif pname == "RotateRightYaw":
-                    nv = -35.0
+                    nv = -30.0
                 elif pname == "RotateLeftYaw":
-                    nv = 35.0
+                    nv = 30.0
                 elif pname == "RotateTopPitch":
-                    nv = 38.0 + pitch_bias
+                    nv = 14.0 + pitch_bias
                 elif pname == "RotateBottomPitch":
-                    nv = -12.0 + pitch_bias
+                    nv = -14.0 + pitch_bias
                 if nv is not None:
                     struct.pack_into("<f", buf, off, float(nv))
                     patched_floats += 1
