@@ -1,11 +1,8 @@
--- StarlitAutoCaptureMod: Pure-memory, ZERO-shell, crash-safe UE4SS controller for Route B
--- 1. Safe in-engine resolution switch (1280x720 Windowed / 1920x1080 Windowed / Fullscreen HD)
---    via UGameUserSettings (never touches GraphicSetting.sav and never tears down LEVEL_Root!)
--- 2. Deterministic TimeDilation (1x / 2x / 3x Slomo via F6 / F7 / F8 or Studio command file)
-
+-- StarlitAutoCaptureMod: Pure-memory, ZERO-shell, crash-safe UE4SS controller
 local READY_PATH  = "E:\\agent\\UE4-Anime-Port\\runs\\route_b_ready.txt"
 local CMD_PATH    = "E:\\agent\\UE4-Anime-Port\\runs\\route_b_cmd.txt"
 local STATUS_PATH = "E:\\agent\\UE4-Anime-Port\\runs\\route_b_status.txt"
+local REFL_PATH   = "E:\\agent\\UE4-Anime-Port\\runs\\ue4_menu_reflection.txt"
 
 local CURRENT_SPEED = 1.0
 local LAST_CMD_CONTENT = ""
@@ -13,9 +10,21 @@ local TARGET_RES_W = 0
 local TARGET_RES_H = 0
 local TARGET_FS_MODE = -1
 local APPLIED_RES_COUNT = 0
+local AUTO_S4U_ACTIVE = false
+
+local TOP_READY_TICKS = 0
+local MAIN_READY_TICKS = 0
+local PUSHED_TOP = false
+local DECIDED_MAIN = false
+local DUMPED_S4U = false
 
 local function write_text(path, text)
     local f = io.open(path, "wb")
+    if f then f:write(text); f:close() end
+end
+
+local function append_text(path, text)
+    local f = io.open(path, "ab")
     if f then f:write(text); f:close() end
 end
 
@@ -32,9 +41,7 @@ local function apply_resolution()
         local engine = FindFirstOf("GameEngine")
         local gus = engine and engine:IsValid() and engine.GameUserSettings or FindFirstOf("GameUserSettings")
         if gus and gus:IsValid() then
-            if TARGET_FS_MODE >= 0 then
-                gus:SetFullscreenMode(TARGET_FS_MODE)
-            end
+            if TARGET_FS_MODE >= 0 then gus:SetFullscreenMode(TARGET_FS_MODE) end
             if TARGET_RES_W > 0 and TARGET_RES_H > 0 then
                 gus:SetScreenResolution({ X = TARGET_RES_W, Y = TARGET_RES_H })
             end
@@ -47,11 +54,7 @@ local function parse_cmd(raw)
     if not raw or raw == "" then return end
     local rw, rh = raw:match("res=(%d+)x(%d+)")
     if rw and rh then
-        TARGET_RES_W = tonumber(rw) or 0
-        TARGET_RES_H = tonumber(rh) or 0
-        APPLIED_RES_COUNT = 0
-    elseif raw:find("res720=1") then
-        TARGET_RES_W, TARGET_RES_H, TARGET_FS_MODE = 1280, 720, 2
+        TARGET_RES_W, TARGET_RES_H = tonumber(rw) or 0, tonumber(rh) or 0
         APPLIED_RES_COUNT = 0
     end
     local fsm = raw:match("fsmode=(%d+)")
@@ -59,10 +62,10 @@ local function parse_cmd(raw)
         TARGET_FS_MODE = tonumber(fsm) or -1
         APPLIED_RES_COUNT = 0
     end
+    if raw:find("autos4u=1") then AUTO_S4U_ACTIVE = true end
     local spd = raw:match("speed=([%d%.]+)")
     if spd and tonumber(spd) then
         CURRENT_SPEED = math.max(0.25, math.min(4.0, tonumber(spd)))
-        write_text(STATUS_PATH, string.format("speed=%.2f\ntimestamp=%d\n", CURRENT_SPEED, os.time()))
     end
 end
 
@@ -79,10 +82,38 @@ local function step_tick()
             pcall(function() ws.TimeDilation = CURRENT_SPEED end)
         end
     end
+
+    if not AUTO_S4U_ACTIVE then return end
+
+    local sm = FindFirstOf("BPS_TitleStateManager_C")
+    if sm and sm:IsValid() then
+        local cur_name = ""
+        local moving = true
+        pcall(function()
+            if sm.CurState and sm.CurState:IsValid() then
+                cur_name = tostring(sm.CurState:GetClass():GetFName():ToString())
+                moving = sm.CurState:IsMoveAnimation()
+            end
+        end)
+
+        if cur_name == "BP_TitleStateTop_C" and not moving then
+            TOP_READY_TICKS = TOP_READY_TICKS + 1
+            -- Wait 4 ticks (2s) AFTER Top animation finishes so PRESS ANY BUTTON is 100% ready!
+            if TOP_READY_TICKS == 4 and not PUSHED_TOP then
+                PUSHED_TOP = true
+                append_text(STATUS_PATH, "calling_InputAnyButton_on_Top=1\n")
+                pcall(function() sm.CurState:InputAnyButton() end)
+                pcall(function() sm:PushStart() end)
+            end
+        elseif cur_name == "BP_TitleStateMain_C" and not moving then
+            MAIN_READY_TICKS = MAIN_READY_TICKS + 1
+            append_text(STATUS_PATH, string.format("in_Main_ready_tick=%d\n", MAIN_READY_TICKS))
+        end
+    end
 end
 
 parse_cmd(read_text(CMD_PATH))
-write_text(READY_PATH, string.format("ready=1\ntimestamp=%d\n", os.time()))
+write_text(READY_PATH, "ready=1\n")
 
 RegisterKeyBind(Key.F6, function() CURRENT_SPEED = 1.0 end)
 RegisterKeyBind(Key.F7, function() CURRENT_SPEED = 2.0 end)

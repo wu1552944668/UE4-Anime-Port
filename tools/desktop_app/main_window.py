@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QBuffer, QIODevice, QPoint, QSize, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -91,6 +91,7 @@ from tools.ue4_mod_cli.mod_catalog import (
 )
 from tools.ue4_mod_cli.camera_builder import LIVE_CAMERA_PRESETS, build_camera_master_pak
 from tools.ue4_mod_cli.param_builder import build_maker_param_pak
+from tools.ue4_mod_cli.bg_capture_launcher import run_silent_background_capture
 from tools.ue4_mod_cli.video_capture import (
     CAPTURE_PROFILES,
     capture_game_clip,
@@ -807,7 +808,18 @@ class StarlitMakerWindow(QMainWindow):
         cap_row2.addWidget(btn_grab_clip, 1)
         cb_lay.addLayout(cap_row2)
 
-        cap_tip = QLabel("热键：游戏中按 F6=1x原速 / F7=2x倍速 / F8=3x极速（零黑框）；抓取完自动降回 1x 60fps MP4。")
+        self.btn_silent_bg_cap = QPushButton("🎬 一键后台静默出片（不抢鼠标 · 不切焦点 · 自动进S4U录完关闭）")
+        self.btn_silent_bg_cap.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_silent_bg_cap.setStyleSheet(
+            "QPushButton { background: #0f766e; color: #ffffff; font-weight: 700; "
+            "border-radius: 7px; padding: 7px 10px; border: 1px solid #2dd4bf; }"
+            "QPushButton:hover { background: #0d9488; }"
+            "QPushButton:disabled { background: #334155; color: #94a3b8; border-color: #475569; }"
+        )
+        self.btn_silent_bg_cap.clicked.connect(self._on_silent_bg_capture)
+        cb_lay.addWidget(self.btn_silent_bg_cap)
+
+        cap_tip = QLabel("专用后台录制模式仅在点击绿色按钮时注入防抢鼠/防暂停钩子；平时玩游戏完全不加载。热键：F6=1x / F7=2x / F8=3x。")
         cap_tip.setWordWrap(True)
         cap_tip.setStyleSheet("color: #8ea0c8; font-size: 10.5px;")
         cb_lay.addWidget(cap_tip)
@@ -934,6 +946,71 @@ class StarlitMakerWindow(QMainWindow):
             QMessageBox.warning(self, "抓取视频失败", str(exc))
         finally:
             QApplication.restoreOverrideCursor()
+
+    def _on_silent_bg_capture(self) -> None:
+        game_exe = (
+            self.repo_root
+            / "local_assets"
+            / "THE IDOLM@STER STARLIT SEASON"
+            / "StarlitSeason"
+            / "Binaries"
+            / "Win64"
+            / "StarlitSeason-Win64-Shipping.exe"
+        )
+        prof = str(self.cap_profile_combo.currentData() or "720p_window")
+        spd = float(self.cap_speed_combo.currentData() or 2.0)
+        dur = float(self.cap_dur_combo.currentData() or 30.0)
+        self.btn_silent_bg_cap.setEnabled(False)
+        self.status_lbl.setText(f"后台静默出片中（{prof} · {spd:.0f}x · 不会抢占鼠标与焦点）...")
+
+        class _SilentCaptureWorker(QThread):
+            done = Signal(object, str)
+
+            def __init__(self, repo_root: Path, exe: Path, p: str, s: float, d: float) -> None:
+                super().__init__()
+                self._repo_root = repo_root
+                self._exe = exe
+                self._p = p
+                self._s = s
+                self._d = d
+
+            def run(self) -> None:
+                try:
+                    res_list = run_silent_background_capture(
+                        repo_root=self._repo_root,
+                        game_exe=self._exe,
+                        profile_key=self._p,
+                        speeds=[self._s],
+                        live_duration_sec=self._d,
+                        hide_hud=True,
+                        tag_prefix="bg_silent",
+                    )
+                    self.done.emit(res_list[0] if res_list else None, "")
+                except Exception as exc:
+                    self.done.emit(None, str(exc))
+
+        self._bg_cap_worker = _SilentCaptureWorker(self.repo_root, game_exe, prof, spd, dur)
+
+        def _on_done(res: Any, err: str) -> None:
+            self.btn_silent_bg_cap.setEnabled(True)
+            if err or not res:
+                self.status_lbl.setText("后台静默出片失败")
+                QMessageBox.warning(self, "后台静默出片失败", err or "未生成视频文件")
+                return
+            out_p = Path(res["out_mp4"])
+            self.status_lbl.setText(f"后台静默出片完成：{out_p.name} ({res['size_mb']} MB)")
+            subprocess.Popen(["explorer", "/select,", str(out_p)])
+            QMessageBox.information(
+                self,
+                "后台静默出片完成",
+                f"文件：{out_p.name} ({res['size_mb']} MB)\n"
+                f"分辨率：{res['resolution']} | 编码器：{res['encoder']}\n"
+                f"原速时长：~{res['live_duration_sec']:.0f}s（实际录制 {res['wall_sec']:.1f}s，全程未抢占鼠标与焦点）\n"
+                f"后台游戏进程已自动关闭，并为您打开视频所在文件夹。",
+            )
+
+        self._bg_cap_worker.done.connect(_on_done)
+        self._bg_cap_worker.start()
 
     def _build_body_page(self) -> QWidget:
         w = QWidget()

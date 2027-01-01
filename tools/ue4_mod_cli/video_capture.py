@@ -291,14 +291,33 @@ def capture_game_clip(
                 return
 
             w, h = int(frame.width), int(frame.height)
-            # Crop standard Windows titlebar (top 32px, 2px borders) if slight border offset exists
-            even_w = (w // 2) * 2
-            even_h = (h // 2) * 2
             if ff_proc is None:
-                captured_wh = (even_w, even_h)
+                # Auto-crop Windows titlebar & thin frame borders for pure 16:9 borderless MV output
+                crop_x, crop_y, crop_w, crop_h = 0, 0, (w // 2) * 2, (h // 2) * 2
+                try:
+                    u32 = ctypes.windll.user32
+                    hwnd_cap = u32.FindWindowW(None, win_title)
+                    if hwnd_cap:
+                        class _RECT(ctypes.Structure):
+                            _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+                        class _PT(ctypes.Structure):
+                            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+                        wrc = _RECT()
+                        crc = _RECT()
+                        pt0 = _PT(0, 0)
+                        if u32.GetWindowRect(hwnd_cap, ctypes.byref(wrc)) and u32.GetClientRect(hwnd_cap, ctypes.byref(crc)) and u32.ClientToScreen(hwnd_cap, ctypes.byref(pt0)):
+                            dx = max(0, int(pt0.x - wrc.l))
+                            dy = max(0, int(pt0.y - wrc.t))
+                            cw = ((int(crc.r - crc.l)) // 2) * 2
+                            ch = ((int(crc.b - crc.t)) // 2) * 2
+                            if cw >= 320 and ch >= 240 and dx + cw <= w and dy + ch <= h:
+                                crop_x, crop_y, crop_w, crop_h = dx, dy, cw, ch
+                except Exception:
+                    pass
+                captured_wh = (crop_w, crop_h)
                 in_fps = int(round(60.0 / max(1.0, speed))) if speed < 1.0 else 60
                 # Input arrives at ~60fps wall-clock; scaling PTS by `speed` stretches a 2x/3x clip back to 1.0x!
-                vf_chain = f"crop={even_w}:{even_h}:0:0,setpts={speed:.3f}*PTS,fps=60"
+                vf_chain = f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y},setpts={speed:.3f}*PTS,fps=60"
                 cmd = [
                     str(ff),
                     "-y",
