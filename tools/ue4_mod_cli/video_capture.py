@@ -128,10 +128,100 @@ def launch_game_in_capture_profile(
             speed=1.0,
             res=prof["res"],
             fullscreen_mode=prof["fullscreen_mode"],
-            auto_s4u=auto_s4u,
+            auto_s4u=False,
         )
     cmd = [str(game_exe), *prof["args"]]
     return subprocess.Popen(cmd, cwd=str(game_exe.parent))
+
+
+def auto_navigate_to_s4u_live(win_title: str, start_live: bool = True) -> bool:
+    """Automatically navigate Title ('PRESS ANY BUTTON') -> TOP MENU -> STAGE FOR YOU! -> E (LIVE),
+    then immediately restore the user's previous foreground window so recording continues unobtrusively!
+    """
+    user32 = ctypes.windll.user32
+    hwnd = user32.FindWindowW(None, win_title)
+    if not hwnd:
+        return False
+
+    prev_fg = user32.GetForegroundWindow()
+    VK_MENU = 0x12
+    KEYEVENTF_SCANCODE = 0x0008
+    KEYEVENTF_KEYUP = 0x0002
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", ctypes.c_ushort),
+            ("wScan", ctypes.c_ushort),
+            ("dwFlags", ctypes.c_uint),
+            ("time", ctypes.c_uint),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class INPUT(ctypes.Structure):
+        class _I(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT)]
+
+        _fields_ = [("type", ctypes.c_uint), ("ii", _I)]
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+
+    def _focus() -> None:
+        if user32.GetForegroundWindow() == hwnd:
+            return
+        user32.keybd_event(VK_MENU, 0, 0, 0)
+        user32.ShowWindow(hwnd, 9)
+        user32.SetForegroundWindow(hwnd)
+        user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+        time.sleep(0.12)
+
+    def _click_only(rx: float, ry: float, double: bool = False) -> None:
+        """Click directly on the topmost window at normalized coordinates WITHOUT pressing Alt!"""
+        rc = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rc))
+        old_pt = (ctypes.c_long * 2)()
+        user32.GetCursorPos(ctypes.byref(old_pt))
+        tx = int(rc.l + (rc.r - rc.l) * rx)
+        ty = int(rc.t + (rc.b - rc.t) * ry)
+        user32.SetCursorPos(tx, ty)
+        time.sleep(0.08)
+        for _ in range(2 if double else 1):
+            user32.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.06)
+            user32.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.14)
+        user32.SetCursorPos(old_pt[0], old_pt[1])
+
+    # Temporarily keep 720p window topmost during the 4-click sequence so clicks never miss,
+    # and NEVER press Alt inside S4U (where Alt opens Unit Name dialog!).
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_SHOWWINDOW = 0x0040
+    user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+    try:
+        # 1. Title Screen: focus once + click PRESS ANY BUTTON
+        _focus()
+        _click_only(0.50, 0.55)
+        time.sleep(4.0)
+
+        # 2. TOP MENU: double-click directly on 'STAGE FOR YOU!' (rx=0.23, ry=0.485)
+        _click_only(0.23, 0.485, double=True)
+        time.sleep(8.5)
+
+        if start_live:
+            # 3. Inside S4U: click cyan '[E] LIVE >>' circle (rx=0.095, ry=0.695) - NO Alt key!
+            _click_only(0.095, 0.695, double=True)
+            time.sleep(2.8)
+            # 4. On LIVE confirm screen: click bottom-left '[E] START >>' (rx=0.090, ry=0.860)
+            _click_only(0.090, 0.860, double=True)
+    finally:
+        # Drop topmost and restore user's previous active window immediately!
+        user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        if prev_fg and prev_fg != hwnd:
+            user32.keybd_event(VK_MENU, 0, 0, 0)
+            user32.SetForegroundWindow(prev_fg)
+            user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+    return True
 
 
 def capture_game_clip(
