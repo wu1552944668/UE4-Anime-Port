@@ -21,16 +21,16 @@ from typing import Any
 
 SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "diagonal_low_fixed": {
-        "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 绝对防钻地)",
-        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48°（头左上/脚右下）+ Pitch -21° + Yaw +8° + 广角 Zoom=0.14",
+        "label": "📐 斜角低仰拍固定 (参考 斜/01/02 · 75%+满屏构图)",
+        "desc": "复刻 斜/01/02：FOLLOW CAM3 Roll=+48° + Pitch -17° + TargetOffsetZ=-48 + Zoom=0.28（人物占满75~85%对角线且高于地板）",
         "fixed": True,
         "use_low_height_table": True,
-        "distance": 240.0,
-        "pitch_front": -21.0,
-        "pitch_bottom": -21.0,
-        "pitch_top": -21.0,
-        "pitch_side": -21.0,
-        "yaw_fixed": 8.0,
+        "distance": 215.0,
+        "pitch_front": -17.0,
+        "pitch_bottom": -17.0,
+        "pitch_top": -17.0,
+        "pitch_side": -17.0,
+        "yaw_fixed": 10.0,
         "yaw_side": 42.0,
         "yaw_orbit": 165.0,
         "focal_up": 0.42,
@@ -40,7 +40,7 @@ SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
         "interp_time": 999.0,
         "random_time": 999.0,
         "roll_deg": 48.0,
-        "target_offset_z": 14.0,
+        "target_offset_z": -48.0,
     },
     "stage_fixed_wide": {
         "label": "🎯 舞台全景固定机位",
@@ -397,16 +397,18 @@ def patch_live_camera_uexp(
                     elif sec == "PendulumConfig":
                         base_d = 380.0
                     elif sec == "PanConfig":
-                        base_d = 205.0
+                        base_d = 150.0
                     elif sec == "AllPanConfig":
-                        base_d = 240.0
+                        base_d = 220.0
                     else:
                         base_d = st["distance"]
-                    nv = max(180.0, base_d * dist_mult)
+                    nv = max(140.0, base_d * dist_mult)
                 elif pname == "UpDistance":
-                    nv = max(90.0, 100.0 * dist_mult)
+                    nv = max(90.0, 115.0 * dist_mult)
                 elif pname == "BackDistance":
-                    nv = max(180.0, 210.0 * dist_mult)
+                    nv = max(130.0, 155.0 * dist_mult)
+                elif pname == "Zoom":
+                    nv = 48.0 if sec == "PanConfig" else 46.0
                 elif pname == "InterpTime":
                     if sec == "TargetInterpConfig":
                         nv = 6.0 if st.get("fixed") else 0.35
@@ -423,9 +425,9 @@ def patch_live_camera_uexp(
                 elif pname == "MiddleFocalLengthRate":
                     nv = 0.22 if sec == "TrackConfig" else st["focal_mid"]
                 elif pname in ("BeginZoom", "EndZoom"):
-                    nv = 0.14
+                    nv = 0.28
                 elif pname in ("BeginZoomRate", "EndZoomRate"):
-                    nv = 0.22
+                    nv = 0.30
                 elif pname == "RotateRightYaw":
                     nv = -30.0
                 elif pname == "RotateLeftYaw":

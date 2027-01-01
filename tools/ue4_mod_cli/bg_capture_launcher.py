@@ -439,7 +439,7 @@ class SilentBackgroundGameSession:
         time.sleep(4.0)
         for ry in (0.425, 0.445, 0.410):
             self.send_commands([f"dblclick 0.27 {ry:.3f}"])
-            if self._wait_ue4_state("s4u_menu", timeout=12.0):
+            if self._wait_ue4_state("s4u_menu", timeout=20.0):
                 break
         if self._read_ue4_state() != "s4u_menu":
             raise RuntimeError(f"Failed to enter s4u_menu (current state={self._read_ue4_state()})")
@@ -448,9 +448,9 @@ class SilentBackgroundGameSession:
         time.sleep(4.5)
         reached_live = False
         for _ in range(3):
-            self.send_commands(["dblclick 0.095 0.695"])
+            self.send_commands(["dblclick 0.095 0.695", "wait 350", "key 0x45"])
             time.sleep(3.5)
-            self.send_commands(["dblclick 0.090 0.860"])
+            self.send_commands(["dblclick 0.090 0.860", "wait 350", "key 0x45"])
             if self._wait_ue4_state("live_stage", timeout=30.0):
                 reached_live = True
                 break
