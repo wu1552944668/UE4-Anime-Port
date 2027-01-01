@@ -21,19 +21,20 @@ from typing import Any
 
 SLOT_ANGLE_STYLES: dict[str, dict[str, Any]] = {
     "diagonal_low_fixed": {
-        "label": "📐 斜角超低仰拍固定机位 (参考 01/02)",
-        "desc": "复刻参考图 01/02：对角线斜角 Roll +55° · 超低仰拍 Pitch -38° · 微侧 Yaw +22° · 近距全身固定机位",
+        "label": "📐 斜角超低仰拍固定机位 (参考 01/02 · 含降焦高表)",
+        "desc": "复刻参考图 01/02：FOLLOW 模式原生 BeginRoll/EndRoll=+55° 真斜角 + 低仰角 Pitch -32° + LowAngleCamera 降焦高表",
         "fixed": True,
-        "distance": 285.0,
-        "pitch_front": -38.0,
-        "pitch_bottom": -38.0,
-        "pitch_top": -38.0,
-        "pitch_side": -38.0,
+        "use_low_height_table": True,
+        "distance": 240.0,
+        "pitch_front": -32.0,
+        "pitch_bottom": -32.0,
+        "pitch_top": -32.0,
+        "pitch_side": -32.0,
         "yaw_fixed": 22.0,
         "yaw_side": 22.0,
         "yaw_orbit": 22.0,
-        "focal_up": 0.30,
-        "focal_mid": 0.24,
+        "focal_up": 0.52,
+        "focal_mid": 0.30,
         "focal_long": 0.16,
         "aperture": 2.4,
         "interp_time": 999.0,
@@ -314,12 +315,12 @@ def patch_live_camera_uexp(
     - `slot_follow` -> `TrackConfig` / `UpBackConfig` / `PanConfig` / `TargetInterpConfig` / `AllPanConfig` / `PendulumConfig` + `Follow*RandomTime`
     - `slot_stage`  -> `StageMoveConfig`
     """
-    s_normal_id = str(live_cfg.get("slot_normal", "diagonal_low_fixed"))
-    s_follow_id = str(live_cfg.get("slot_follow", "orbit_side_auto"))
+    s_normal_id = str(live_cfg.get("slot_normal", "orbit_side_auto"))
+    s_follow_id = str(live_cfg.get("slot_follow", "diagonal_low_fixed"))
     s_stage_id = str(live_cfg.get("slot_stage", "stage_fixed_wide"))
 
-    st_normal = SLOT_ANGLE_STYLES.get(s_normal_id, SLOT_ANGLE_STYLES["diagonal_low_fixed"])
-    st_follow = SLOT_ANGLE_STYLES.get(s_follow_id, SLOT_ANGLE_STYLES["orbit_side_auto"])
+    st_normal = SLOT_ANGLE_STYLES.get(s_normal_id, SLOT_ANGLE_STYLES["orbit_side_auto"])
+    st_follow = SLOT_ANGLE_STYLES.get(s_follow_id, SLOT_ANGLE_STYLES["diagonal_low_fixed"])
     st_stage = SLOT_ANGLE_STYLES.get(s_stage_id, SLOT_ANGLE_STYLES["stage_fixed_wide"])
 
     # Global fine-tune multipliers from sliders
@@ -418,18 +419,25 @@ def patch_live_camera_uexp(
             elif pkind == "Rotator":
                 p, y, r = val
                 np_, ny_, nr_ = p, y, st["roll_deg"]
-                if pname == "RotateRight":
-                    np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_side"]
-                elif pname == "RotateLeft":
-                    np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_side"]
-                elif pname == "MoveRotateInRight":
-                    np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_orbit"]
-                elif pname == "MoveRotateInLeft":
-                    np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_orbit"]
-                elif pname == "RotateTop":
-                    np_, ny_ = st["pitch_front"] + pitch_bias, 0.0
-                elif pname == "RotateBottom":
-                    np_, ny_ = st["pitch_bottom"] + pitch_bias, 180.0
+                if st.get("fixed"):
+                    if pname in ("OffsetRotateInRight", "OffsetRotateInLeft"):
+                        np_, ny_, nr_ = 0.0, 0.0, 0.0
+                    else:
+                        np_ = st["pitch_front"] + pitch_bias
+                        ny_ = float(st.get("yaw_fixed", 22.0))
+                else:
+                    if pname == "RotateRight":
+                        np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_side"]
+                    elif pname == "RotateLeft":
+                        np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_side"]
+                    elif pname == "MoveRotateInRight":
+                        np_, ny_ = st["pitch_side"] + pitch_bias, -st["yaw_orbit"]
+                    elif pname == "MoveRotateInLeft":
+                        np_, ny_ = st["pitch_side"] + pitch_bias, st["yaw_orbit"]
+                    elif pname == "RotateTop":
+                        np_, ny_ = st["pitch_front"] + pitch_bias, 0.0
+                    elif pname == "RotateBottom":
+                        np_, ny_ = st["pitch_bottom"] + pitch_bias, 180.0
                 struct.pack_into("<3f", buf, off, float(np_), float(ny_), float(nr_))
                 patched_rotators += 1
 
@@ -462,8 +470,9 @@ def patch_live_camera_uexp(
 
         elif sec == "RandomizeConfig":
             if pkind == "float" and pname.endswith("RandomTime"):
-                # Fixed slots get long interval (999s) so they stay locked; auto slots use cut_time
-                t_val = 999.0 if ("Normal" in pname and st_normal.get("fixed")) else float(cut_time)
+                is_fixed_normal = ("Normal" in pname and st_normal.get("fixed"))
+                is_fixed_follow = ("Follow" in pname and st_follow.get("fixed"))
+                t_val = 999.0 if (is_fixed_normal or is_fixed_follow) else float(cut_time)
                 struct.pack_into("<f", buf, off, t_val)
                 patched_floats += 1
 
@@ -529,6 +538,19 @@ def build_camera_master_pak(
     (dst_s4u / "S4UPhotoModeConfig.uexp").write_bytes(patched_photo_ue)
     (dst_s4u / "S4UCameraConfig.uasset").write_bytes(cam_ua_b)
     (dst_s4u / "S4UCameraConfig.uexp").write_bytes(patched_cam_ue)
+
+    # Include community-proven LowAngleCamera CharacterPartsHeightTable when low-angle slot is active
+    low_tbl_dir = retail_template_dir.parent / "low_angle" / "StarlitSeason" / "Content" / "MD" / "CharacterModel"
+    need_low_tbl = any(
+        SLOT_ANGLE_STYLES.get(str(live_cfg.get(k, "")), {}).get("use_low_height_table")
+        for k in ("slot_normal", "slot_follow", "slot_stage")
+    )
+    if need_low_tbl and (low_tbl_dir / "CharacterPartsHeightTable.uasset").exists():
+        dst_md = stage_dir / "StarlitSeason" / "Content" / "MD" / "CharacterModel"
+        dst_md.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(low_tbl_dir / "CharacterPartsHeightTable.uasset", dst_md / "CharacterPartsHeightTable.uasset")
+        shutil.copy2(low_tbl_dir / "CharacterPartsHeightTable.uexp", dst_md / "CharacterPartsHeightTable.uexp")
+        live_summary["low_height_table"] = True
 
     tmp_pak = cam_mods_dir / ".zz_01_Camera_P.building.pak"
     if tmp_pak.exists():

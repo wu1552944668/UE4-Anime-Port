@@ -711,16 +711,16 @@ class StarlitMakerWindow(QMainWindow):
         lbl_l.setWordWrap(True)
         lb.addWidget(lbl_l)
 
-        tip_l = QLabel("说明：槽位 1 默认为参考图 01/02 的斜角超低仰拍固定机位；槽位 2 保留 1 个自动切镜；槽位 3 为舞台固定全景。")
+        tip_l = QLabel("说明：按 Tab 切到 FOLLOW 模式即进入参考图 01/02 的真斜角低仰拍（含降焦高表）；槽位 1 保留 1 个自动切镜。")
         tip_l.setWordWrap(True)
         tip_l.setStyleSheet("color: #9ba7c6; font-size: 11px;")
         lb.addWidget(tip_l)
 
         self.cam_slot_combos: dict[str, QComboBox] = {}
         slot_defs = [
-            ("slot_normal", "机位槽 1 · 固定斜角仰拍 (Noraml)", "diagonal_low_fixed"),
-            ("slot_follow", "机位槽 2 · 自动切镜槽 (Follow)", "orbit_side_auto"),
-            ("slot_stage", "机位槽 3 · 舞台全景槽 (Stage)", "stage_fixed_wide"),
+            ("slot_normal", "机位槽 1 · 自动切镜槽 (NORMAL)", "orbit_side_auto"),
+            ("slot_follow", "机位槽 2 · 真斜角低仰拍固定 (FOLLOW · 按Tab)", "diagonal_low_fixed"),
+            ("slot_stage", "机位槽 3 · 舞台全景固定 (STAGE)", "stage_fixed_wide"),
         ]
         for skey, sname, default_style in slot_defs:
             row_w = QWidget()
