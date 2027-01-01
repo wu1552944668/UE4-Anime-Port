@@ -1821,7 +1821,7 @@ class StarlitMakerWindow(QMainWindow):
                 fg = "#b4c0dc"
             btn.setStyleSheet(
                 f"QPushButton {{ background: {bg}; border: 1px solid {bd}; color: {fg}; "
-                "border-radius: 7px; padding: 4px 4px; font-size: 11px; font-weight: 600; }}"
+                "border-radius: 7px; padding: 4px 4px; font-size: 11px; font-weight: 600; }"
                 "QPushButton:hover { border-color: #7c8fc4; color: #ffffff; }"
             )
 
