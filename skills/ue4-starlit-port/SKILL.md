@@ -28,5 +28,12 @@ Use this skill whenever inspecting, modifying, porting 3D costumes/characters, o
 | **U0 Slot Check** | `tools/ue4_mod_cli/data/starlit_catalog.json` | Target slot verified (avoid dual-mesh `cos008A`/`cos008B` unless splitting inner/outer meshes) |
 | **U1–U2 Visual Gate** | MCP `ue4_blender_visual_gate` (`starlit_visual_gate.py`) | Inspect 4-grid PNG (`Cyan = Body Skin`, `Pink = Costume`): zero cyan skin poke-through on chest, armpits, hips, or back |
 | **U3 Blender Gate** | MCP `ue4_blender_auto_prep` (`starlit_auto_pipeline.py`) | `preflight_gate.ok == true`: Armature=`Armature`, UV=`DiffuseUV`, morph=`glamor`, vertex color `Col`, `_outline` material slot |
-| **U4 Headless Cook** | `python -m tools.ue4_mod_cli headless-cook` (or MCP `ue4_headless_cook`) | `UE4Editor-Cmd.exe` exits 0; `_nml` imported as `TC_NORMALMAP` (`sRGB=False`) |
-| **U5 Stage & Hygiene** | `python -m tools.ue4_mod_cli stage-check` + `scripts/audit_open_source_hygiene.py` | Zero `Model/Character/Body/Base/` or unintended `Material/` files in `.pak`; companion `.sig` paired; zero binary assets in Git |
+| **U4 Headless Cook** | `python -m tools.ue4_mod_cli headless-cook` (or MCP `ue4_headless_cook`) | `UE4Editor-Cmd.exe` exits 0; `_nml` imported as `TC_NORMALMAP` (`sRGB=False`); `MI_*` overrides created as `MaterialInstanceConstant` (never `Material`); Blender FBX exported in UE4 cm (`scale_length=0.01` + `100×` apply scale) so cooked `bone[0] Scale3D == (1,1,1)` |
+| **U5 Stage & Hygiene** | `python -m tools.ue4_mod_cli stage-check` + `scripts/audit_open_source_hygiene.py` | Pack with `repak pack --version V4` (never `V8B` for Starlit mods); zero `Base/`, `S_chr_*_head`, or unintended `Material/` in `.pak`; companion `.sig` paired; zero binary assets in Git |
+
+## 3. Custom Hair Modding Reference
+
+For all custom/swapped idol hairstyles (`05_Hair_Face`), ALWAYS follow [docs/HAIR_MODDING_SPEC.md](../../docs/HAIR_MODDING_SPEC.md):
+- 14-file pak contract (`SK_chr_chrXXXX_hair.{uasset,uexp}` + all 4 matched textures `_hair`, `32×256` vertical `_lut`, linear `_sdw`, linear `_ref`).
+- 2-section mesh (`MI_chr_chrXXXX_hair` + inverted-hull `MI_chr_chrXXXX_hair_outline`) with dome-blended smooth anime normals (`50%` smooth + `50%` head-sphere outward).
+- Verify `bone[0] Scale3D == (1.0, 1.0, 1.0)` in cooked `.uexp` and `Import(MaterialInstanceConstant'MI_*')` via UModel `-dump` before testing in-game.
